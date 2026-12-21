@@ -63,6 +63,7 @@ struct LocalClass {
     let name: String
     var baseName: String?
     var fields: [String: String] = [:]
+    var fieldInitializers: [String: String] = [:]
     var methods: [String: LocalMethod] = [:]
 }
 
@@ -301,6 +302,7 @@ enum LocalCSharp {
             ("double и format", "using System; class P{static void Main(){double x=1.5; int format=0; format=5; Console.WriteLine(x+format);}}", "6.5"),
             ("Присваивание сравнения", "using System; class P{static void Main(){bool ok=false; int x=2; ok=x==2; Console.WriteLine(ok);}}", "True"),
             ("this поле", "using System; class Player{public int Health; public Player(int health){this.Health=health;}} class P{static void Main(){var p=new Player(100); Console.WriteLine(p.Health);}}", "100"),
+            ("Инициализатор поля", "using System; class Player{public int Health=100; public void Hit(){Health-=30;}} class P{static void Main(){var p=new Player(); p.Hit(); Console.WriteLine(p.Health);}}", "70"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -368,6 +370,7 @@ enum LocalCSharp {
                     localClass.baseName = String(text[baseRange])
                 }
                 localClass.fields = parseFields(body)
+                localClass.fieldInitializers = parseFieldInitializers(body)
                 for method in parseMethods(body, className: name) {
                     localClass.methods[method.name] = method
                 }
@@ -436,6 +439,18 @@ enum LocalCSharp {
             }
         }
         return fields
+    }
+
+    private static func parseFieldInitializers(_ body: String) -> [String: String] {
+        var result: [String: String] = [:]
+        guard let regex = try? NSRegularExpression(pattern: #"\b(?:public|private|protected|internal)\s+(?:static\s+|readonly\s+)?(int|double|float|bool|string|char)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;]+);"#) else { return result }
+        for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+            if let nameRange = Range(match.range(at: 2), in: body),
+               let valueRange = Range(match.range(at: 3), in: body) {
+                result[String(body[nameRange])] = String(body[valueRange]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return result
     }
 
     private static func inferType(owner: String, in prefix: String) -> String? {
@@ -986,6 +1001,10 @@ final class LocalInterpreter {
         for localClass in chain.reversed() {
             for (field, type) in localClass.fields {
                 object.fields[field] = defaultValue(type)
+            }
+            for (field, initializer) in localClass.fieldInitializers {
+                var initEnv: [String: LocalValue] = [:]
+                object.fields[field] = evaluate(initializer, env: &initEnv, thisObject: object)
             }
         }
         if let constructor = classes[className]?.methods[className] {
