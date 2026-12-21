@@ -1,7 +1,7 @@
 # SharpLab changelog
 
 ## 8.25.0
-- Подсказки: добавлены ключевые слова const/readonly/ref/out/params/virtual/override/abstract/sealed/do/is/as/nameof/get/set и другие; подписи твоих методов показывают тип возврата, типы и виды параметров и значения по умолчанию; перегрузки больше не схлопываются в одну подсказку.
+- Подсказки: добавлены ключевые слова const/readonly/ref/out/params/virtual/override/abstract/sealed/do/is/as/nameof/get/set и другие; подписи твоих методов показывают типы и виды параметров и значения по умолчанию; перегрузки больше не схлопываются в одну подсказку.
 - Диагностика опечаток LOCAL012: ближайшее имя ищется по расстоянию редактирования (Consol → Console, WriteLin → WriteLine), колонка ошибки настоящая.
 - Локальный C#: Array.Sort/Reverse реально меняют массив, Array.IndexOf и Random.Shared.Next работают как обещают подсказки.
 - Self-tests: 79.

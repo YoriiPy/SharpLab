@@ -424,12 +424,12 @@ enum LocalCSharp {
                 part += method.parameterTypes[index] + " "
             }
             part += name
-            if index < method.parameterDefaults.count, let fallback = method.parameterDefaults[index] {
-                part += " = " + fallback
+            if index < method.parameterDefaults.count, !method.parameterDefaults[index].isEmpty {
+                part += " = " + method.parameterDefaults[index]
             }
             return part
         }.joined(separator: ", ")
-        return "\(method.returnType) \(method.name)(\(params))"
+        return "\(method.name)(\(params))"
     }
 
     static func completions(files: [SourcePayload], currentPath: String, text: String, cursor: Int) -> [CompletionItem] {
