@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.8.0
-          name: SharpLab 2.8.0
-          body: "SharpLab latest — one compilation per analyze on backend."
+          tag_name: v2.8.1
+          name: SharpLab 2.8.1
+          body: "SharpLab latest — string Equals and CompareTo local."
           files: SharpLab.ipa

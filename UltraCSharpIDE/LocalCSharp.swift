@@ -942,6 +942,11 @@ final class LocalInterpreter {
                         let startIndex = text.index(text.startIndex, offsetBy: start)
                         let endIndex = text.index(startIndex, offsetBy: length)
                         return .string(String(text[startIndex..<endIndex]))
+                    case "Equals":
+                        return .bool(text == (arguments.first?.text ?? ""))
+                    case "CompareTo":
+                        let other = arguments.first?.text ?? ""
+                        return .int(text < other ? -1 : (text > other ? 1 : 0))
                     case "PadLeft":
                         let width = Int(arguments.first?.number ?? 0)
                         let pad = arguments.count > 1 ? (arguments[1].text.first ?? " ") : " "
