@@ -1376,6 +1376,7 @@ final class LocalInterpreter {
     private let classes: [String: LocalClass]
     private let methods: [String: [LocalMethod]]
     private var staticStorage: [String: [String: LocalValue]] = [:]
+    private var collectionAliases: [String: Set<String>] = [:]
 
     init(files: [SourcePayload], stdin: String) {
         let files = files.map { SourcePayload(path: $0.path, text: LocalInterpreter.stripComments($0.text)) }
@@ -1562,11 +1563,21 @@ final class LocalInterpreter {
             } else {
                 env[declaration.name] = declaration.value.map { evaluate($0, env: &env, thisObject: thisObject) } ?? defaultValue(declaration.type)
             }
+            unlinkCollectionAlias(declaration.name)
+            if let rawValue = declaration.value {
+                registerCollectionAlias(declaration.name, expression: rawValue, env: env)
+            }
             return .normal
         }
         if let assignment = parseAssignment(trimmed) {
             let value = evaluate(assignment.expression, env: &env, thisObject: thisObject)
+            let bareTarget = assignment.target.trimmingCharacters(in: .whitespaces)
+            let isBareTarget = bareTarget.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil
+            if isBareTarget { unlinkCollectionAlias(bareTarget) }
             assign(target: assignment.target, value: value, env: &env, thisObject: thisObject)
+            if isBareTarget {
+                registerCollectionAlias(bareTarget, expression: assignment.expression, env: env)
+            }
             return .normal
         }
         _ = evaluate(trimmed, env: &env, thisObject: thisObject)
@@ -2156,6 +2167,31 @@ final class LocalInterpreter {
     fileprivate func popEnv() { _ = envStack.popLast() }
 
     fileprivate var lastEnvUpdate: (String, LocalValue)?
+    fileprivate func registerCollectionAlias(_ name: String, expression: String, env: [String: LocalValue]) {
+        let source = expression.trimmingCharacters(in: .whitespaces)
+        guard source.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil,
+              let stored = env[source] else { return }
+        switch stored {
+        case .array, .dictionary: break
+        default: return
+        }
+        var group = collectionAliases[source] ?? [source]
+        group.formUnion(collectionAliases[name] ?? [])
+        group.insert(name)
+        for member in group { collectionAliases[member] = group }
+    }
+    fileprivate func unlinkCollectionAlias(_ name: String) {
+        guard let group = collectionAliases[name] else { return }
+        var rest = group; rest.remove(name)
+        collectionAliases[name] = nil
+        for member in rest { collectionAliases[member] = rest }
+    }
+    fileprivate func syncCollectionAliases(_ name: String, value: LocalValue, env: inout [String: LocalValue]) {
+        for member in collectionAliases[name] ?? [] where member != name {
+            if env[member] != nil { env[member] = value }
+        }
+    }
+
     fileprivate func hasClass(_ name: String) -> Bool { classes[name] != nil }
     fileprivate func staticValue(_ className: String, _ field: String) -> LocalValue? {
         guard let localClass = classes[className], localClass.staticFields[field] != nil else { return nil }
@@ -2229,10 +2265,10 @@ final class LocalInterpreter {
                 switch stored {
                 case .array(var values):
                     let index = safeClampedInt(key.number)
-                    if values.indices.contains(index) { values[index] = value; env[name] = .array(values) }
+                    if values.indices.contains(index) { values[index] = value; env[name] = .array(values); syncCollectionAliases(name, value: .array(values), env: &env) }
                     return
                 case .dictionary(var values):
-                    values[key.text] = value; env[name] = .dictionary(values); return
+                    values[key.text] = value; env[name] = .dictionary(values); syncCollectionAliases(name, value: .dictionary(values), env: &env); return
                 default: break
                 }
             }
@@ -2871,6 +2907,7 @@ private struct ExpressionParser {
                 interpreter.popEnv()
                 if let update = interpreter.lastEnvUpdate {
                     env[update.0] = update.1
+                    interpreter.syncCollectionAliases(update.0, value: update.1, env: &env)
                     interpreter.lastEnvUpdate = nil
                 }
                 return value
