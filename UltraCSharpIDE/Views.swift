@@ -412,6 +412,7 @@ struct WorkspaceView: View {
     @State private var analysisTask: Task<Void, Never>?
     @State private var analysisGeneration = 0
     @State private var completionGeneration = 0
+    @State private var completionsDismissed = false
     @State private var serverFailures = 0
     @State private var serverBackoffUntil = Date.distantPast
     @State private var locations: [LocationItem] = []
@@ -643,7 +644,7 @@ struct WorkspaceView: View {
 
     @ViewBuilder
     private func intelliSenseDock(landscape: Bool) -> some View {
-        if store.settings.completionEnabled && (!completions.isEmpty || signatureHelp != nil) {
+        if store.settings.completionEnabled && !completionsDismissed && (!completions.isEmpty || signatureHelp != nil) {
             VStack(alignment: .leading, spacing: 6) {
                 if let signatureHelp {
                     HStack(spacing: 6) {
@@ -715,7 +716,12 @@ struct WorkspaceView: View {
                 Image(systemName: "text.cursor").foregroundStyle(.green)
                 Text("Подсказки").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(completions.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(min(12, completions.count))/\(completions.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Button { completionsDismissed = true } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Скрыть подсказки")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -1559,6 +1565,7 @@ struct WorkspaceView: View {
 
     private func scheduleAnalysis() {
         dirty = true
+        completionsDismissed = false
         analysisTask?.cancel()
         analysisGeneration += 1
         completionGeneration += 1
@@ -1687,7 +1694,7 @@ struct WorkspaceView: View {
         let ns = text as NSString
         let safe = max(0, min(cursor, ns.length))
         let before = ns.substring(to: safe)
-        let parts = before.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        let parts = before.components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_")).inverted)
         return parts.last ?? ""
     }
 

@@ -761,7 +761,7 @@ final class SharpKeyboardView: UIInputView {
     private var capsLocked = false
     private var lastShiftTap = Date.distantPast
     private var backspaceTimer: Timer?
-    private var suppressTapUntil: [ObjectIdentifier: Date] = [:]
+    private var suppressTap: Set<ObjectIdentifier> = []
     private var previousMode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "sharplab.keyboard.previousMode") ?? "") ?? .en {
         didSet { UserDefaults.standard.set(previousMode.rawValue, forKey: "sharplab.keyboard.previousMode") }
     }
@@ -888,7 +888,7 @@ final class SharpKeyboardView: UIInputView {
 
     private func suppressNextTap(_ view: UIView?) {
         guard let view else { return }
-        suppressTapUntil[ObjectIdentifier(view)] = Date().addingTimeInterval(1.2)
+        suppressTap.insert(ObjectIdentifier(view))
     }
 
     private func makeKey(_ title: String, kind: Kind, weight: CGFloat = 1, action: @escaping () -> Void) -> UIButton {
@@ -910,8 +910,8 @@ final class SharpKeyboardView: UIInputView {
             guard let self else { return }
             // A long-press or swipe already inserted its alternate; the
             // touch-up that follows must not insert the plain key too.
-            if let button, let until = self.suppressTapUntil[ObjectIdentifier(button)], Date() < until {
-                self.suppressTapUntil[ObjectIdentifier(button)] = nil
+            if let button, self.suppressTap.contains(ObjectIdentifier(button)) {
+                self.suppressTap.remove(ObjectIdentifier(button))
                 return
             }
             if [";", "{ }", "( )", "[ ]", "⏎", "▶ Пуск"].contains(title) {
@@ -976,8 +976,9 @@ final class SharpKeyboardView: UIInputView {
         guard recognizer.state == .began, let raw = recognizer.view?.accessibilityIdentifier else { return }
         suppressNextTap(recognizer.view)
         haptic.impactOccurred(intensity: 0.9)
-        let alternates: [String: String] = ["a": "@", "s": "$", "d": "#", "f": "%", "g": "&", "h": "*", "j": "_", "k": "-", "l": "+", "q": "!", "w": "?", "e": "=", "r": "|", "t": "~", "y": "^", "u": "(", "i": ")", "o": "[", "p": "]", "z": "<", "x": ">", "c": "{", "v": "}", "b": "/", "n": "\\", "m": ":"]
-        onInsert(alternates[raw] ?? raw.uppercased())
+        let alternates: [String: String] = ["a": "@", "s": "$", "d": "#", "f": "%", "g": "&", "h": "*", "j": "_", "k": "-", "l": "+", "q": "!", "w": "?", "e": "=", "r": "|", "t": "~", "y": "^", "u": "(", "i": ")", "o": "[", "p": "]", "z": "<", "x": ">", "c": "{", "v": "}", "b": "/", "n": "\\", "m": ":", "х": "ъ", "е": "ё"]
+        let alternate = alternates[raw] ?? raw.uppercased()
+        onInsert(shifted || capsLocked ? alternate.uppercased() : alternate)
     }
 
     private func symbolStrip() -> UIStackView {
@@ -1092,6 +1093,7 @@ final class SharpKeyboardView: UIInputView {
     }
 
     private func rebuild() {
+        suppressTap.removeAll()
         for view in stack.arrangedSubviews {
             stack.removeArrangedSubview(view)
             view.removeFromSuperview()
