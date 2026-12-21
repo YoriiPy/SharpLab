@@ -280,7 +280,6 @@ struct WorkspaceView: View {
                     onTextChanged: scheduleAnalysis
                 )
                 lineNumbers
-                minimap
             }
             bottomBar
         }
@@ -555,30 +554,6 @@ struct WorkspaceView: View {
         }
         .buttonStyle(.plain)
         .background(Color.secondary.opacity(0.08))
-    }
-
-    private var minimap: some View {
-        let lines = text.components(separatedBy: "\n")
-        let total = max(1, lines.count)
-        return GeometryReader { geo in
-            ZStack(alignment: .topTrailing) {
-                VStack(alignment: .trailing, spacing: 1) {
-                    ForEach(Array(lines.prefix(220).enumerated()), id: \.offset) { _, line in
-                        RoundedRectangle(cornerRadius: 1)
-                            .fill(Color.secondary.opacity(line.trimmingCharacters(in: .whitespaces).isEmpty ? 0.05 : 0.35))
-                            .frame(width: max(3, min(26, CGFloat(line.count) * 0.7)), height: 2)
-                    }
-                }
-                .padding(.top, 10)
-                .padding(.trailing, 3)
-                RoundedRectangle(cornerRadius: 3)
-                    .stroke(Color.green.opacity(0.8), lineWidth: 1.5)
-                    .frame(width: 30, height: max(24, geo.size.height * 0.18))
-                    .offset(y: geo.size.height * 0.82 * CGFloat(max(0, currentLine - 1)) / CGFloat(total))
-                    .padding(.trailing, 1)
-            }
-        }
-        .allowsHitTesting(false)
     }
 
     private var outlineSheet: some View {
@@ -901,7 +876,7 @@ struct WorkspaceView: View {
         saveCurrent()
         analysisTask?.cancel()
         analysisTask = Task {
-            try? await Task.sleep(nanoseconds: 160_000_000)
+            try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, let current, current.isCode else { return }
             let payloads = sourcePayloads()
             let cacheKey = payloads.map { $0.path + $0.text }.joined().hashValue ^ cursor

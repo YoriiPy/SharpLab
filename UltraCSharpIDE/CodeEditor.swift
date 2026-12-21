@@ -193,7 +193,7 @@ struct CodeEditor: UIViewRepresentable {
         }
 
         func makeAccessory() -> UIView {
-            let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 48))
+            let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 44))
             scroll.backgroundColor = UIColor.secondarySystemBackground
             scroll.showsHorizontalScrollIndicator = false
             let stack = UIStackView()
@@ -207,7 +207,7 @@ struct CodeEditor: UIViewRepresentable {
                 stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8),
                 stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 6),
                 stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -6),
-                stack.heightAnchor.constraint(equalToConstant: 36)
+                stack.heightAnchor.constraint(equalToConstant: 44)
             ])
             let keys = ["⌨︎↓", "←", "→", "↑", "↓", "Tab", "{ }", "( )", "[ ]", "< >", ";", ".", ",", "=", "=>", "==", "!=", "&&", "||", "!", "+", "-", "*", "/", ":", "_", "\"", "'", "↩"]
             for key in keys {
