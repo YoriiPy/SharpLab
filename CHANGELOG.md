@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.7.0
+- Local numeric safety: double NaN/Infinity print like C#, huge doubles no longer trap, integer arithmetic wraps unchecked instead of crashing Swift. New self-test (46 total).
+
 ## 6.6.0
 - Editor highlight cache: cursor moves inside a line no longer rerun all token regexes; theme/font/intensity changes now recolor immediately without editing text.
 

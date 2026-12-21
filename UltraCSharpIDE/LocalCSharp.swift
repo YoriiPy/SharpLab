@@ -14,7 +14,12 @@ enum LocalValue {
         switch self {
         case .int(let value): return String(value)
         case .double(let value):
-            return value.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(value)) : String(value)
+            if value.isNaN { return "NaN" }
+            if value.isInfinite { return value > 0 ? "Infinity" : "-Infinity" }
+            if value.truncatingRemainder(dividingBy: 1) == 0 && abs(value) < 9_007_199_254_740_992 {
+                return String(Int(value))
+            }
+            return String(value)
         case .bool(let value): return value ? "True" : "False"
         case .string(let value): return value
         case .object(let value): return value.className
@@ -814,6 +819,7 @@ enum LocalCSharp {
             ("Dictionary TryGetValue", "using System; using System.Collections.Generic; class P{static void Main(){var prices=new Dictionary<string,int>{{\"меч\",50}}; if(prices.TryGetValue(\"меч\", out var price)) Console.WriteLine(price); if(!prices.TryGetValue(\"щит\", out var missing)) Console.WriteLine(\"нет\");}}", "50\nнет"),
             ("TrimStart и TrimEnd", "using System; class P{static void Main(){string s=\"  SharpLab  \"; Console.WriteLine(s.TrimStart().TrimEnd());}}", "SharpLab"),
             ("int.MaxValue", "using System; class P{static void Main(){Console.WriteLine(int.MaxValue); Console.WriteLine(int.MinValue);}}", "2147483647\n-2147483648"),
+            ("double.NaN и Infinity", "using System; class P{static void Main(){Console.WriteLine(double.NaN); Console.WriteLine(double.PositiveInfinity); Console.WriteLine(double.MaxValue > 0);}}", "NaN\nInfinity\nTrue"),
             ("string.Empty", "using System; class P{static void Main(){string s=string.Empty; Console.WriteLine(s.Length);}}", "0"),
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
@@ -2135,6 +2141,15 @@ private struct ExpressionParser {
         return left
     }
 
+    private func safeInt(_ value: LocalValue) -> Int {
+        if case .int(let number) = value { return number }
+        let number = value.number
+        if number.isNaN { return 0 }
+        if number >= Double(Int.max) { return Int.max }
+        if number <= Double(Int.min) { return Int.min }
+        return Int(number)
+    }
+
     private mutating func parseAdd() -> LocalValue {
         var left = parseMultiply()
         while true {
@@ -2147,11 +2162,11 @@ private struct ExpressionParser {
                 } else if isDouble(left) || isDouble(right) {
                     left = .double(left.number + right.number)
                 } else {
-                    left = .int(Int(left.number) + Int(right.number))
+                    left = .int(safeInt(left) &+ safeInt(right))
                 }
             } else if match("-") {
                 let right = parseMultiply()
-                left = isDouble(left) || isDouble(right) ? .double(left.number - right.number) : .int(Int(left.number) - Int(right.number))
+                left = isDouble(left) || isDouble(right) ? .double(left.number - right.number) : .int(safeInt(left) &- safeInt(right))
             } else { break }
         }
         return left
@@ -2162,17 +2177,17 @@ private struct ExpressionParser {
         while true {
             if match("*") {
                 let right = parseUnary()
-                left = isDouble(left) || isDouble(right) ? .double(left.number * right.number) : .int(Int(left.number) * Int(right.number))
+                left = isDouble(left) || isDouble(right) ? .double(left.number * right.number) : .int(safeInt(left) &* safeInt(right))
             } else if match("/") {
                 let right = parseUnary()
                 if isDouble(left) || isDouble(right) {
                     left = .double(right.number == 0 ? 0 : left.number / right.number)
                 } else {
-                    left = .int(Int(right.number) == 0 ? 0 : Int(left.number) / Int(right.number))
+                    left = .int(safeInt(right) == 0 ? 0 : (safeInt(left) == Int.min && safeInt(right) == -1 ? Int.min : safeInt(left) / safeInt(right)))
                 }
             } else if match("%") {
                 let right = parseUnary()
-                left = .int(Int(right.number) == 0 ? 0 : Int(left.number) % Int(right.number))
+                left = .int(safeInt(right) == 0 || safeInt(right) == -1 ? 0 : safeInt(left) % safeInt(right))
             } else { break }
         }
         return left
@@ -2182,7 +2197,7 @@ private struct ExpressionParser {
         if match("!") { return .bool(!parseUnary().truthy) }
         if match("-") {
             let value = parseUnary()
-            return isDouble(value) ? .double(-value.number) : .int(-Int(value.number))
+            return isDouble(value) ? .double(-value.number) : .int(0 &- safeInt(value))
         }
         if match("+") { return parseUnary() }
         return parsePrimary()
