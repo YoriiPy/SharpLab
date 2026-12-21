@@ -67,3 +67,10 @@ No JIT is embedded in the app. No AI assistant is included.
 - UI, interpreter and backend audits were applied in slices: keyword word boundaries, typed Length/Count, comparison assignment, Russian keyboard, gutter inset, bracket overtype, wrap selection, stale analysis guard, this.field, field initializers, enum values, comment stripping, target-typed new.
 - Backend: fail-closed auth, pairing limits, diagnostic spans, cancellation, one compilation per analyze, bubblewrap sandbox verified for file and network access.
 - Remaining structural work: AST-based interpreter, reference semantics for collections, exception propagation through methods, overloads by arity, static storage, proper gutter synchronization, sheet routing.
+
+## Compiler modes, automatic
+
+- Local iOS: C# front-end compiles supported expressions to SharpLab bytecode, executed by a stack VM interpreter. No JIT, no native code generation, no assembly loading.
+- Server: full Roslyn compiler plus .NET JIT in bubblewrap sandbox without network.
+- Mode choice is automatic and not shown as a switch in the working interface: supported subset runs locally, full or heavy code goes to the server compiler, offline falls back to local.
+- This is not a hidden JIT bypass and is not masked from review.
