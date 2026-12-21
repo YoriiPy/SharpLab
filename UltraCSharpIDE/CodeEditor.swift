@@ -667,6 +667,9 @@ final class SharpKeyboardView: UIView {
 
     private var mode: Mode = .en
     private var shifted = false
+    private var capsLocked = false
+    private var lastShiftTap = Date.distantPast
+    private var backspaceTimer: Timer?
     private var snippetIndex = 0
     private let stack = UIStackView()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
@@ -805,7 +808,7 @@ final class SharpKeyboardView: UIView {
             let key = makeKey(title, kind: .letter) { [weak self] in
                 guard let self else { return }
                 self.onInsert(self.shifted ? raw.uppercased() : raw)
-                if self.shifted {
+                if self.shifted && !self.capsLocked {
                     self.shifted = false
                     self.rebuild()
                 }
@@ -919,18 +922,16 @@ final class SharpKeyboardView: UIView {
         case .en:
             stack.addArrangedSubview(letterRow("qwertyuiop"))
             stack.addArrangedSubview(letterRow("asdfghjkl"))
-            let shift = makeKey(shifted ? "⇪" : "⇧", kind: shifted ? .accent : .action, weight: 1.35) { [weak self] in
-                self?.shifted.toggle()
-                self?.rebuild()
+            let shift = makeKey(capsLocked ? "⇪•" : (shifted ? "⇪" : "⇧"), kind: shifted ? .accent : .action, weight: 1.35) { [weak self] in
+                self?.shiftTapped()
             }
             let back = backspaceKey()
             stack.addArrangedSubview(row([shift] + letterButtons("zxcvbnm") + [back], height: rowHeight))
         case .ru:
             stack.addArrangedSubview(letterRow("йцукенгшщзх"))
             stack.addArrangedSubview(letterRow("фывапролджэ"))
-            let shift = makeKey(shifted ? "⇪" : "⇧", kind: shifted ? .accent : .action, weight: 1.2) { [weak self] in
-                self?.shifted.toggle()
-                self?.rebuild()
+            let shift = makeKey(capsLocked ? "⇪•" : (shifted ? "⇪" : "⇧"), kind: shifted ? .accent : .action, weight: 1.2) { [weak self] in
+                self?.shiftTapped()
             }
             stack.addArrangedSubview(row([shift] + letterButtons("ячсмитьбю") + [backspaceKey()], height: rowHeight))
         case .symbols:
@@ -947,6 +948,21 @@ final class SharpKeyboardView: UIView {
         stack.addArrangedSubview(bottomRow())
     }
 
+    private func shiftTapped() {
+        let now = Date()
+        if now.timeIntervalSince(lastShiftTap) < 0.35 {
+            capsLocked.toggle()
+            shifted = capsLocked
+        } else if capsLocked {
+            capsLocked = false
+            shifted = false
+        } else {
+            shifted.toggle()
+        }
+        lastShiftTap = now
+        rebuild()
+    }
+
     private func letterButtons(_ letters: String) -> [UIButton] {
         letters.map { ch in
             let raw = String(ch)
@@ -954,7 +970,7 @@ final class SharpKeyboardView: UIView {
             let key = makeKey(title, kind: .letter) { [weak self] in
                 guard let self else { return }
                 self.onInsert(self.shifted ? raw.uppercased() : raw)
-                if self.shifted {
+                if self.shifted && !self.capsLocked {
                     self.shifted = false
                     self.rebuild()
                 }
@@ -977,8 +993,19 @@ final class SharpKeyboardView: UIView {
     }
 
     @objc private func backspaceLongPressed(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began else { return }
-        haptic.impactOccurred(intensity: 0.9)
-        onDeleteWord()
+        switch recognizer.state {
+        case .began:
+            haptic.impactOccurred(intensity: 0.9)
+            onDeleteWord()
+            backspaceTimer?.invalidate()
+            backspaceTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
+                self?.onDelete()
+            }
+        case .ended, .cancelled, .failed:
+            backspaceTimer?.invalidate()
+            backspaceTimer = nil
+        default:
+            break
+        }
     }
 }

@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.1.0
+- Keyboard: double-tap shift caps lock with indicator, long-press backspace deletes word then repeats.
+
 ## 6.0.0
 - Outline filter search and jump stack: definition/outline jumps remember origin, menu returns back.
 
