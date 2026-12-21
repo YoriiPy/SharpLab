@@ -290,6 +290,7 @@ enum LocalCSharp {
             ("Try/catch", "using System; class P{static void Main(){try{throw new Exception(\"boom\");}catch{Console.WriteLine(\"поймал\");}}}", "поймал"),
             ("Queue и Stack", "using System; using System.Collections.Generic; class P{static void Main(){var q=new Queue<int>(); q.Enqueue(1); q.Enqueue(2); var s=new Stack<int>(); s.Push(3); s.Push(4); Console.WriteLine(q.Dequeue()+s.Pop());}}", "5"),
             ("StringBuilder", "using System; using System.Text; class P{static void Main(){var b=new StringBuilder(); b.Append(\"hp\"); b.Append(\"=100\"); Console.WriteLine(b.ToString());}}", "hp=100"),
+            ("TryParse", "using System; class P{static void Main(){if(int.TryParse(\"42\", out var n)) Console.WriteLine(n+1);}}", "43"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -729,6 +730,29 @@ final class LocalInterpreter {
     }
 
     private func evaluate(_ expression: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> LocalValue {
+        // int.TryParse(text, out var n) / double.TryParse(text, out n)
+        if expression.contains("TryParse") {
+            let pattern = #"(int|double)\.TryParse\(\s*(.+),\s*out\s+(?:var\s+|int\s+|double\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)"#
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: expression, range: NSRange(expression.startIndex..., in: expression)),
+               let typeRange = Range(match.range(at: 1), in: expression),
+               let exprRange = Range(match.range(at: 2), in: expression),
+               let nameRange = Range(match.range(at: 3), in: expression) {
+                let text = evaluate(String(expression[exprRange]), env: &env, thisObject: thisObject).text
+                let varName = String(expression[nameRange])
+                if expression[typeRange] == "int" {
+                    if let value = Int(text.trimmingCharacters(in: .whitespaces)) {
+                        env[varName] = .int(value); return .bool(true)
+                    }
+                    env[varName] = .int(0); return .bool(false)
+                } else {
+                    if let value = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) {
+                        env[varName] = .double(value); return .bool(true)
+                    }
+                    env[varName] = .double(0); return .bool(false)
+                }
+            }
+        }
         var parser = ExpressionParser(text: expression, interpreter: self, env: env, thisObject: thisObject)
         let value = parser.parseExpression()
         env = parser.env
