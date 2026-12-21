@@ -64,7 +64,14 @@ app.Use(async (context, next) =>
     await next();
 });
 
-app.MapGet("/health", () => Results.Ok(new { ok = true, service = "Ultra C# Roslyn" }));
+app.MapGet("/health", () => Results.Ok(new
+{
+    ok = true,
+    service = "SharpLab Roslyn",
+    version = "1.7.0",
+    features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
+    limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
+}));
 
 
 app.MapPost("/api/pair/start", () =>
@@ -161,9 +168,14 @@ async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
         return Array.Empty<CompletionDto>();
 
     var result = new List<CompletionDto>();
-    foreach (var item in completions.ItemsList.Take(80))
+    var uniqueItems = completions.ItemsList
+        .GroupBy(x => x.DisplayText)
+        .Select(x => x.First())
+        .Take(50)
+        .ToArray();
+    foreach (var (item, index) in uniqueItems.Select((item, index) => (item, index)))
     {
-        var description = await service.GetDescriptionAsync(document, item);
+        var description = index < 25 ? await service.GetDescriptionAsync(document, item) : null;
         var detail = description?.Text;
         if (!string.IsNullOrWhiteSpace(detail) && detail.Length > 180)
             detail = detail[..180] + "…";

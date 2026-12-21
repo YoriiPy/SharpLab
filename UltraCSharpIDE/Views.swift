@@ -597,6 +597,22 @@ struct WorkspaceView: View {
                     Button("try/catch") { command = .insert("try {\n    \n} catch (Exception ex) {\n    Console.WriteLine(ex.Message);\n}"); showSearch = false }
                 }
                 Section("Файл") {
+                    if let current {
+                        ShareLink(item: store.projectURL(project).appendingPathComponent(current.relativePath)) {
+                            Label("Поделиться текущим файлом", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    Button("Дублировать текущий файл") {
+                        if let current {
+                            let copyName = current.relativePath.replacingOccurrences(of: ".cs", with: "Copy.cs")
+                            if let copy = store.createFile(named: copyName, in: project) {
+                                store.write(text, to: copy, in: project)
+                                reloadFiles()
+                                open(copy)
+                            }
+                        }
+                        showSearch = false
+                    }
                     Button("Переименовать текущий файл") {
                         renameName = current?.relativePath ?? ""
                         showSearch = false

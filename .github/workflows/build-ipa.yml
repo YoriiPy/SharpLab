@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.0
-          name: SharpLab 1.7.0
-          body: "SharpLab 1.7.0 — on-device interpreter self-tests and chained LINQ/string calls."
+          tag_name: v1.8.0
+          name: SharpLab 1.8.0
+          body: "SharpLab 1.8.0 — share and duplicate files, backend capabilities, faster completions."
           files: SharpLab.ipa
