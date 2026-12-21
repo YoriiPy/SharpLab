@@ -61,3 +61,9 @@ No JIT is embedded in the app. No AI assistant is included.
 - Local Roslyn analysis is realistic on device because analysis is ordinary managed code; the cost is app size and RAM for Roslyn plus reference assemblies.
 - Server remains the place for untrusted code, NuGet, filesystem/network projects and isolation. SharpLab server run is bubblewrap-sandboxed without network.
 - Priorities stay: local analysis first, server run as reliable enhancement, Android JIT later, iOS interpreter, trimming/AOT only for the shell.
+
+## Audit fixes applied 2026-12-21
+
+- UI, interpreter and backend audits were applied in slices: keyword word boundaries, typed Length/Count, comparison assignment, Russian keyboard, gutter inset, bracket overtype, wrap selection, stale analysis guard, this.field, field initializers, enum values, comment stripping, target-typed new.
+- Backend: fail-closed auth, pairing limits, diagnostic spans, cancellation, one compilation per analyze, bubblewrap sandbox verified for file and network access.
+- Remaining structural work: AST-based interpreter, reference semantics for collections, exception propagation through methods, overloads by arity, static storage, proper gutter synchronization, sheet routing.
