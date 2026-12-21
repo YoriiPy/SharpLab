@@ -4,7 +4,7 @@ Thematic checklist only. No book text is copied into the app or repository.
 
 ## Basics
 - Variables, types, operators, if/else, switch, loops: local interpreter yes
-- Methods, parameters, return: yes
+- Methods, parameters, return, params and optional parameters: local yes
 - Strings and interpolation: yes, expanding
 - Constants int/long/double MaxValue/MinValue, NaN/Infinity, string.Empty: local yes
 - char.IsDigit/IsLetter/ToUpper, Convert.ToInt64/ToChar: local yes

@@ -76,6 +76,7 @@ struct LocalMethod {
     let parameters: [String]
     var parameterTypes: [String] = []
     var parameterKinds: [String] = []
+    var parameterDefaults: [String] = []
     let body: String
 }
 
@@ -134,6 +135,8 @@ enum LocalCSharp {
         DocumentationItem(title: "interface", signature: "interface IInteractable { void Interact(); }", text: "Контракт: класс обещает реализовать методы интерфейса. Одна клавиша E для двери, ключа и шкафа."),
         DocumentationItem(title: "Свойство", signature: "public int Health { get; set; }", text: "Выглядит как поле, но get/set можно дополнить проверками, например Clamp в set."),
         DocumentationItem(title: "ref и out", signature: "bool TryParse(string text, out int result)", text: "out — метод обязан записать результат в переменную. ref — метод меняет существующую переменную."),
+        DocumentationItem(title: "params", signature: "int Sum(params int[] values)", text: "params собирает любое число последних аргументов в массив: Sum(1, 2, 3) и Sum() оба допустимы."),
+        DocumentationItem(title: "Необязательные параметры", signature: "void Heal(int amount = 10)", text: "Параметр со значением по умолчанию можно не передавать при вызове. Необязательные параметры ставят после обязательных."),
         DocumentationItem(title: "?? и ?.", signature: "name ?? \"игрок\"", text: "?? подставляет запасное значение, если слева null. ?. безопасно обращается к члену, если объект не null."),
         DocumentationItem(title: "Тернарный оператор", signature: "alive ? \"жив\" : \"мёртв\"", text: "Короткий if/else для выбора одного из двух значений.")
     ]
@@ -599,8 +602,14 @@ enum LocalCSharp {
         let classes = parseClasses(files)
         for localClass in classes.values {
             if let method = localClass.methods[methodName] {
-                let params = method.parameters.isEmpty ? "без параметров" : method.parameters.joined(separator: ", ")
-                return "\(localClass.name).\(methodName)(\(params))  •  параметр \(commas + 1)"
+                let params = method.parameters.enumerated().map { index, name in
+                    let kind = index < method.parameterKinds.count && !method.parameterKinds[index].isEmpty ? method.parameterKinds[index] + " " : ""
+                    let type = index < method.parameterTypes.count ? method.parameterTypes[index] + " " : ""
+                    let defaultValue = index < method.parameterDefaults.count && !method.parameterDefaults[index].isEmpty ? " = " + method.parameterDefaults[index] : ""
+                    let marker = index == commas ? "▶ " : ""
+                    return marker + kind + type + name + defaultValue
+                }.joined(separator: ", ")
+                return "\(localClass.name).\(methodName)(\(params.isEmpty ? "без параметров" : params))  •  параметр \(commas + 1)"
             }
         }
         if let doc = documentation.first(where: { $0.title == fullName || $0.title.hasSuffix("." + methodName) }) {
@@ -983,6 +992,9 @@ enum LocalCSharp {
             ("out параметр", "using System; class P{static bool Half(int value, out int result){result=value/2; return value%2==0;} static void Main(){if(Half(10, out var half)) Console.WriteLine(half); Console.WriteLine(Half(7, out var odd)); Console.WriteLine(odd);}}", "5\nFalse\n3"),
             ("List параметр aliasing", "using System; using System.Collections.Generic; class P{static void AddLoot(List<string> items){items.Add(\"ключ\");} static void Main(){var loot=new List<string>{\"меч\"}; AddLoot(loot); Console.WriteLine(loot.Count); Console.WriteLine(loot[1]);}}", "2\nключ"),
             ("Dictionary параметр aliasing", "using System; using System.Collections.Generic; class P{static void SetPrice(Dictionary<string,int> prices){prices[\"меч\"]=50;} static void Main(){var prices=new Dictionary<string,int>(); SetPrice(prices); Console.WriteLine(prices[\"меч\"]);}}", "50"),
+            ("params аргументы", "using System; class P{static int Sum(params int[] values){int s=0; foreach(var v in values){s+=v;} return s;} static void Main(){Console.WriteLine(Sum(1,2,3,4)); Console.WriteLine(Sum()); Console.WriteLine(Sum(new int[]{5,6}));}}", "10\n0\n11"),
+            ("Необязательные параметры", "using System; class P{static string Greet(string name=\"Гасан\", int level=1){return name+\" \"+level;} static void Main(){Console.WriteLine(Greet()); Console.WriteLine(Greet(\"Шопи\")); Console.WriteLine(Greet(\"Шопи\",5));}}", "Гасан 1\nШопи 1\nШопи 5"),
+            ("params строки", "using System; class P{static string JoinNames(string prefix, params string[] names){return prefix+names.Length;} static void Main(){Console.WriteLine(JoinNames(\"игроков: \",\"А\",\"Б\",\"В\"));}}", "игроков: 3"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1173,23 +1185,64 @@ enum LocalCSharp {
             if blocked.contains(name) { continue }
             let brace = text.index(before: fullRange.upperBound)
             guard let body = balancedBody(in: text, openingBrace: brace) else { continue }
-            let rawParams = String(text[paramsRange]).split(separator: ",").map {
-                $0.trimmingCharacters(in: .whitespaces)
-            }.filter { !$0.isEmpty }
-            let params = rawParams.map { part in
+            let rawParams = splitTopLevelParameters(String(text[paramsRange]))
+            let declarations = rawParams.map { part -> String in
+                String(part.split(separator: "=", maxSplits: 1).first ?? "")
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            let params = declarations.map { part in
                 part.split(separator: " ").last.map(String.init) ?? ""
             }.filter { !$0.isEmpty }
-            let paramTypes = rawParams.map { part -> String in
+            let paramTypes = declarations.map { part -> String in
                 let pieces = part.split(separator: " ").map(String.init)
                 let cleaned = pieces.filter { !["ref", "out", "in", "params"].contains($0) }
                 return cleaned.count > 1 ? cleaned[cleaned.count - 2] : "var"
             }
-            let paramKinds = rawParams.map { part -> String in
+            let paramKinds = declarations.map { part -> String in
                 let pieces = part.split(separator: " ").map(String.init)
-                return pieces.first(where: { ["ref", "out", "in"].contains($0) }) ?? ""
+                return pieces.first(where: { ["ref", "out", "in", "params"].contains($0) }) ?? ""
             }
-            result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, parameterKinds: paramKinds, body: body))
+            let paramDefaults = rawParams.map { part -> String in
+                let pieces = part.split(separator: "=", maxSplits: 1)
+                return pieces.count > 1 ? String(pieces[1]).trimmingCharacters(in: .whitespaces) : ""
+            }
+            result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, parameterKinds: paramKinds, parameterDefaults: paramDefaults, body: body))
         }
+        return result
+    }
+
+    private static func splitTopLevelParameters(_ text: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for char in text {
+            if escaped {
+                current.append(char)
+                escaped = false
+                continue
+            }
+            if char == "\\" && inString {
+                current.append(char)
+                escaped = true
+                continue
+            }
+            if char == "\"" { inString.toggle() }
+            if !inString {
+                if char == "<" || char == "(" || char == "[" || char == "{" { depth += 1 }
+                if char == ">" || char == ")" || char == "]" || char == "}" { depth = max(0, depth - 1) }
+                if char == "," && depth == 0 {
+                    let part = current.trimmingCharacters(in: .whitespaces)
+                    if !part.isEmpty { result.append(part) }
+                    current = ""
+                    continue
+                }
+            }
+            current.append(char)
+        }
+        let part = current.trimmingCharacters(in: .whitespaces)
+        if !part.isEmpty { result.append(part) }
         return result
     }
 
@@ -2149,10 +2202,7 @@ final class LocalInterpreter {
             pendingThrown = "Неизвестный метод \(name). Проверь написание: Console.WriteLine, Math.Max пишутся именно так."
             return .null
         }
-        var localEnv: [String: LocalValue] = [:]
-        for (index, parameter) in method.parameters.enumerated() {
-            localEnv[parameter] = index < arguments.count ? arguments[index] : .null
-        }
+        var localEnv = bindParameters(method, arguments: arguments, receiver: receiver)
         if callDepth >= 256 {
             pendingThrown = "Слишком глубокая рекурсия (256 вызовов)"
             return .null
@@ -2187,14 +2237,53 @@ final class LocalInterpreter {
         return .null
     }
 
+    private func bindParameters(_ method: LocalMethod, arguments: [LocalValue], receiver: LocalObject?) -> [String: LocalValue] {
+        var env: [String: LocalValue] = [:]
+        for (index, parameter) in method.parameters.enumerated() {
+            let kind = index < method.parameterKinds.count ? method.parameterKinds[index] : ""
+            if kind == "params" {
+                let remaining = index < arguments.count ? Array(arguments[index...]) : []
+                if remaining.count == 1, case .array = remaining[0] {
+                    env[parameter] = remaining[0]
+                } else {
+                    env[parameter] = .array(remaining)
+                }
+            } else if index < arguments.count {
+                env[parameter] = arguments[index]
+            } else if index < method.parameterDefaults.count, !method.parameterDefaults[index].isEmpty {
+                env[parameter] = evaluate(method.parameterDefaults[index], env: &env, thisObject: receiver)
+            } else {
+                env[parameter] = .null
+            }
+        }
+        return env
+    }
+
     private func pickOverload(_ candidates: [LocalMethod], arguments: [LocalValue]) -> LocalMethod? {
         guard !candidates.isEmpty else { return nil }
-        let byCount = candidates.filter { $0.parameters.count == arguments.count }
-        let pool = byCount.isEmpty ? candidates : byCount
+        func isViable(_ method: LocalMethod) -> Bool {
+            let hasParams = method.parameterKinds.last == "params"
+            let required = method.parameters.indices.filter { index in
+                let kind = index < method.parameterKinds.count ? method.parameterKinds[index] : ""
+                let hasDefault = index < method.parameterDefaults.count && !method.parameterDefaults[index].isEmpty
+                return kind != "params" && !hasDefault
+            }.count
+            return arguments.count >= required && (hasParams || arguments.count <= method.parameters.count)
+        }
+        let viable = candidates.filter(isViable)
+        let pool = viable.isEmpty ? candidates : viable
         func typeScore(_ method: LocalMethod) -> Int {
             var score = 0
-            for (index, argument) in arguments.enumerated() where index < method.parameterTypes.count {
-                let type = method.parameterTypes[index]
+            // Prefer an exact fixed-arity overload over params/optional forms.
+            if method.parameters.count == arguments.count && method.parameterKinds.last != "params" { score += 3 }
+            if method.parameterKinds.last == "params" { score -= 1 }
+            score -= max(0, method.parameters.count - arguments.count)
+            for (index, argument) in arguments.enumerated() {
+                let typeIndex = min(index, max(0, method.parameterTypes.count - 1))
+                guard method.parameterTypes.indices.contains(typeIndex) else { continue }
+                var type = method.parameterTypes[typeIndex]
+                let kind = typeIndex < method.parameterKinds.count ? method.parameterKinds[typeIndex] : ""
+                if kind == "params" && type.hasSuffix("[]") { type = String(type.dropLast(2)) }
                 switch (type, argument) {
                 case ("int", .int), ("long", .int), ("double", .double), ("float", .double),
                      ("string", .string), ("bool", .bool), ("char", .string):
@@ -2204,7 +2293,7 @@ final class LocalInterpreter {
                 case ("var", _), ("object", _):
                     score += 0
                 default:
-                    score -= 2
+                    if type.hasSuffix("[]"), case .array = argument { score += 2 } else { score -= 2 }
                 }
             }
             return score
@@ -2304,10 +2393,7 @@ final class LocalInterpreter {
             }
         }
         if let constructor = pickOverload(classes[className]?.overloads[className] ?? [], arguments: arguments) {
-            var localEnv: [String: LocalValue] = [:]
-            for (index, parameter) in constructor.parameters.enumerated() {
-                localEnv[parameter] = index < arguments.count ? arguments[index] : .null
-            }
+            var localEnv = bindParameters(constructor, arguments: arguments, receiver: object)
             _ = execute(body: constructor.body, env: &localEnv, thisObject: object)
         }
         return .object(object)
