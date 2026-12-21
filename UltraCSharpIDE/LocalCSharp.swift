@@ -304,6 +304,7 @@ enum LocalCSharp {
             ("this поле", "using System; class Player{public int Health; public Player(int health){this.Health=health;}} class P{static void Main(){var p=new Player(100); Console.WriteLine(p.Health);}}", "100"),
             ("Инициализатор поля", "using System; class Player{public int Health=100; public void Hit(){Health-=30;}} class P{static void Main(){var p=new Player(); p.Hit(); Console.WriteLine(p.Health);}}", "70"),
             ("Enum значения", "using System; enum Color{Red=5,Green,Blue} class P{static void Main(){Console.WriteLine((int)Color.Green);}}", "6"),
+            ("Комментарии", "using System; class P{static void Main(){// } скобка в комментарии\nConsole.WriteLine(1); /* ; */ Console.WriteLine(2);}}", "1\n2"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -527,6 +528,7 @@ final class LocalInterpreter {
     private let methods: [String: LocalMethod]
 
     init(files: [SourcePayload], stdin: String) {
+        let files = files.map { SourcePayload(path: $0.path, text: LocalInterpreter.stripComments($0.text)) }
         self.files = files
         self.inputLines = stdin.components(separatedBy: "\n")
         self.classes = LocalCSharp.parseClasses(files)
@@ -537,6 +539,36 @@ final class LocalInterpreter {
             }
         }
         self.methods = allMethods
+    }
+
+    static func stripComments(_ text: String) -> String {
+        var result = ""
+        let chars = Array(text)
+        var index = 0
+        var inString = false
+        var escaped = false
+        while index < chars.count {
+            let char = chars[index]
+            if escaped { result.append(char); escaped = false; index += 1; continue }
+            if char == "\\" && inString { result.append(char); escaped = true; index += 1; continue }
+            if char == "\"" { inString.toggle(); result.append(char); index += 1; continue }
+            if !inString && char == "/" && index + 1 < chars.count && chars[index + 1] == "/" {
+                while index < chars.count && chars[index] != "\n" { index += 1 }
+                continue
+            }
+            if !inString && char == "/" && index + 1 < chars.count && chars[index + 1] == "*" {
+                index += 2
+                while index + 1 < chars.count && !(chars[index] == "*" && chars[index + 1] == "/") {
+                    if chars[index] == "\n" { result.append("\n") }
+                    index += 1
+                }
+                index += 2
+                continue
+            }
+            result.append(char)
+            index += 1
+        }
+        return result
     }
 
     func runMain() -> (stdout: String, stderr: String, exitCode: Int) {
