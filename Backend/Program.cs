@@ -624,7 +624,7 @@ app.MapPost("/api/run/stream", async (RunRequest request, HttpContext context) =
             await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(value, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }) + "\n");
             await context.Response.Body.FlushAsync();
         }
-        catch { }
+        catch (Exception ex) { Console.Error.WriteLine("run/stream write failed: " + ex.Message); }
         finally { writeLock.Release(); }
     }
     if (!ValidFiles(request.Files) || (request.Stdin?.Length ?? 0) > 64 * 1024)
@@ -667,7 +667,9 @@ app.MapPost("/api/run/stream", async (RunRequest request, HttpContext context) =
         await File.WriteAllTextAsync(Path.Combine(directory, "UserProgram.runtimeconfig.json"), runtimeConfig, deadline.Token);
 
         if (requireSandbox && !sandboxAvailable)
+        {
             await WriteEvent(new { type = "final", result = new RunDto("", "Не запущено: песочница недоступна.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics) }); return;
+        }
         var dotnetPath = Environment.ProcessPath ?? "/opt/dotnet/dotnet";
         var dotnetDirectory = Path.GetDirectoryName(dotnetPath) ?? "/opt/dotnet";
         var binds = new List<string> { "--ro-bind /usr /usr" };
