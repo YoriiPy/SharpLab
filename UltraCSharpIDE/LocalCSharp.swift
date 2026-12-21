@@ -143,6 +143,7 @@ enum LocalCSharp {
         DocumentationItem(title: "Свойство", signature: "public int Health { get; set; }", text: "Выглядит как поле, но get/set можно дополнить проверками, например Clamp в set."),
         DocumentationItem(title: "ref и out", signature: "bool TryParse(string text, out int result)", text: "out — метод обязан записать результат в переменную. ref — метод меняет существующую переменную."),
         DocumentationItem(title: "params", signature: "int Sum(params int[] values)", text: "params собирает любое число последних аргументов в массив: Sum(1, 2, 3) и Sum() оба допустимы."),
+        DocumentationItem(title: "Именованные аргументы", signature: "Greet(level: 5)", text: "Аргумент можно передать по имени параметра и пропустить необязательные перед ним. Порядок именованных аргументов можно менять."),
         DocumentationItem(title: "Необязательные параметры", signature: "void Heal(int amount = 10)", text: "Параметр со значением по умолчанию можно не передавать при вызове. Необязательные параметры ставят после обязательных."),
         DocumentationItem(title: "?? и ?.", signature: "name ?? \"игрок\"", text: "?? подставляет запасное значение, если слева null. ?. безопасно обращается к члену, если объект не null."),
         DocumentationItem(title: "Тернарный оператор", signature: "alive ? \"жив\" : \"мёртв\"", text: "Короткий if/else для выбора одного из двух значений.")
@@ -1012,6 +1013,8 @@ enum LocalCSharp {
             ("Свойство блок get set", "using System; class Player{private int health; public int Health{get{return health;} set{health=value<0?0:value;}}} class P{static void Main(){var p=new Player{Health=-5}; Console.WriteLine(p.Health); p.Health=42; Console.WriteLine(p.Health);}}", "0\n42"),
             ("Auto-property initializer", "using System; class Player{public int Health{get;set;}=100;} class P{static void Main(){var p=new Player(); Console.WriteLine(p.Health);}}", "100"),
             ("Expression-bodied метод и свойство", "using System; class Player{private int health=21; public int Health=>health; public int DoubleHealth()=>Health*2;} class P{static int Triple(int x)=>x*3; static void Main(){var p=new Player(); Console.WriteLine(p.DoubleHealth()); Console.WriteLine(Triple(7));}}", "42\n21"),
+            ("Именованные аргументы", "using System; class P{static string Greet(string name=\"Гасан\", int level=1){return name+\" \"+level;} static int Move(int x,int y){return x*10+y;} static void Main(){Console.WriteLine(Greet(level:5)); Console.WriteLine(Move(y:2,x:1));}}", "Гасан 5\n12"),
+            ("Именованный конструктор", "using System; class Player{public int Health; public Player(int health=100){Health=health;}} class P{static void Main(){var p=new Player(health:42); Console.WriteLine(p.Health);}}", "42"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1971,7 +1974,7 @@ final class LocalInterpreter {
         return value
     }
 
-    fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?, refTargets: [(Int, String)] = []) -> LocalValue {
+    fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?, refTargets: [(Int, String)] = [], namedArguments: [(Int, String)] = []) -> LocalValue {
         if name == "Guid.NewGuid" {
             return .string(UUID().uuidString.lowercased())
         }
@@ -2304,7 +2307,7 @@ final class LocalInterpreter {
         if name.contains(".") {
             let owner = String(name.split(separator: ".").first ?? "")
             if method == nil, let candidates = classes[owner]?.overloads[shortName] {
-                method = pickOverload(candidates, arguments: arguments)
+                method = pickOverload(candidates, arguments: arguments, namedArguments: namedArguments)
             }
             if let object = currentEnvValue(owner), case .object(let localObject) = object {
                 receiver = localObject
@@ -2312,17 +2315,17 @@ final class LocalInterpreter {
                 var visited = Set<String>()
                 while method == nil, let type = currentType, !visited.contains(type), let localClass = classes[type] {
                     visited.insert(type)
-                    method = pickOverload(localClass.overloads[shortName] ?? [], arguments: arguments)
+                    method = pickOverload(localClass.overloads[shortName] ?? [], arguments: arguments, namedArguments: namedArguments)
                     currentType = localClass.baseName
                 }
             }
         }
-        if method == nil { method = pickOverload(methods[shortName] ?? [], arguments: arguments) }
+        if method == nil { method = pickOverload(methods[shortName] ?? [], arguments: arguments, namedArguments: namedArguments) }
         guard let method else {
             pendingThrown = "Неизвестный метод \(name). Проверь написание: Console.WriteLine, Math.Max пишутся именно так."
             return .null
         }
-        var localEnv = bindParameters(method, arguments: arguments, receiver: receiver)
+        var localEnv = bindParameters(method, arguments: arguments, receiver: receiver, namedArguments: namedArguments)
         if callDepth >= 256 {
             pendingThrown = "Слишком глубокая рекурсия (256 вызовов)"
             return .null
@@ -2331,7 +2334,9 @@ final class LocalInterpreter {
         let flow = execute(body: method.body, env: &localEnv, thisObject: receiver)
         callDepth -= 1
         // ref/out writeback: caller variables receive final parameter values.
-        for (index, variable) in refTargets where index < method.parameters.count {
+        for (argumentIndex, variable) in refTargets {
+            let index = namedArguments.first(where: { $0.0 == argumentIndex }).flatMap { method.parameters.firstIndex(of: $0.1) } ?? argumentIndex
+            guard index < method.parameters.count else { continue }
             let kind = index < method.parameterKinds.count ? method.parameterKinds[index] : ""
             if kind == "ref" || kind == "out" {
                 lastEnvUpdates.append((variable, localEnv[method.parameters[index]] ?? .null))
@@ -2357,19 +2362,39 @@ final class LocalInterpreter {
         return .null
     }
 
-    private func bindParameters(_ method: LocalMethod, arguments: [LocalValue], receiver: LocalObject?) -> [String: LocalValue] {
+    private func bindParameters(_ method: LocalMethod, arguments: [LocalValue], receiver: LocalObject?, namedArguments: [(Int, String)] = []) -> [String: LocalValue] {
         var env: [String: LocalValue] = [:]
+        var bound: [LocalValue?] = Array(repeating: nil, count: method.parameters.count)
+        let namedIndices = Set(namedArguments.map { $0.0 })
+        for (argumentIndex, name) in namedArguments {
+            if let parameterIndex = method.parameters.firstIndex(of: name), argumentIndex < arguments.count {
+                bound[parameterIndex] = arguments[argumentIndex]
+            } else {
+                throwLocal("Неизвестный именованный аргумент \(name) у метода \(method.name)")
+            }
+        }
+        var extras: [LocalValue] = []
+        for (argumentIndex, argument) in arguments.enumerated() where !namedIndices.contains(argumentIndex) {
+            if let parameterIndex = method.parameters.indices.first(where: {
+                bound[$0] == nil && ($0 >= method.parameterKinds.count || method.parameterKinds[$0] != "params")
+            }) {
+                bound[parameterIndex] = argument
+            } else {
+                extras.append(argument)
+            }
+        }
         for (index, parameter) in method.parameters.enumerated() {
             let kind = index < method.parameterKinds.count ? method.parameterKinds[index] : ""
             if kind == "params" {
-                let remaining = index < arguments.count ? Array(arguments[index...]) : []
-                if remaining.count == 1, case .array = remaining[0] {
-                    env[parameter] = remaining[0]
+                if let named = bound[index] {
+                    if case .array = named { env[parameter] = named } else { env[parameter] = .array([named] + extras) }
+                } else if extras.count == 1, case .array = extras[0] {
+                    env[parameter] = extras[0]
                 } else {
-                    env[parameter] = .array(remaining)
+                    env[parameter] = .array(extras)
                 }
-            } else if index < arguments.count {
-                env[parameter] = arguments[index]
+            } else if let value = bound[index] {
+                env[parameter] = value
             } else if index < method.parameterDefaults.count, !method.parameterDefaults[index].isEmpty {
                 env[parameter] = evaluate(method.parameterDefaults[index], env: &env, thisObject: receiver)
             } else {
@@ -2379,7 +2404,7 @@ final class LocalInterpreter {
         return env
     }
 
-    private func pickOverload(_ candidates: [LocalMethod], arguments: [LocalValue]) -> LocalMethod? {
+    private func pickOverload(_ candidates: [LocalMethod], arguments: [LocalValue], namedArguments: [(Int, String)] = []) -> LocalMethod? {
         guard !candidates.isEmpty else { return nil }
         func isViable(_ method: LocalMethod) -> Bool {
             let hasParams = method.parameterKinds.last == "params"
@@ -2388,7 +2413,17 @@ final class LocalInterpreter {
                 let hasDefault = index < method.parameterDefaults.count && !method.parameterDefaults[index].isEmpty
                 return kind != "params" && !hasDefault
             }.count
-            return arguments.count >= required && (hasParams || arguments.count <= method.parameters.count)
+            let namedNames = Set(namedArguments.map { $0.1 })
+            if !namedNames.isSubset(of: Set(method.parameters)) { return false }
+            let positionalCount = arguments.count - namedArguments.count
+            let satisfiedRequired = method.parameters.indices.filter { index in
+                let kind = index < method.parameterKinds.count ? method.parameterKinds[index] : ""
+                let hasDefault = index < method.parameterDefaults.count && !method.parameterDefaults[index].isEmpty
+                return kind == "params" || hasDefault || namedNames.contains(method.parameters[index])
+            }.count
+            return positionalCount + satisfiedRequired >= method.parameters.count
+                && arguments.count >= required
+                && (hasParams || arguments.count <= method.parameters.count)
         }
         let viable = candidates.filter(isViable)
         let pool = viable.isEmpty ? candidates : viable
@@ -2480,7 +2515,7 @@ final class LocalInterpreter {
         }
         return defaultValue(type)
     }
-    fileprivate func makeObject(className: String, arguments: [LocalValue] = []) -> LocalValue {
+    fileprivate func makeObject(className: String, arguments: [LocalValue] = [], namedArguments: [(Int, String)] = []) -> LocalValue {
         if className == "Random" { return .object(LocalObject(className: "Random")) }
         if className == "Vec3" && classes["Vec3"] == nil {
             let object = LocalObject(className: "Vec3")
@@ -2512,8 +2547,8 @@ final class LocalInterpreter {
                 object.fields[field] = evaluate(initializer, env: &initEnv, thisObject: object)
             }
         }
-        if let constructor = pickOverload(classes[className]?.overloads[className] ?? [], arguments: arguments) {
-            var localEnv = bindParameters(constructor, arguments: arguments, receiver: object)
+        if let constructor = pickOverload(classes[className]?.overloads[className] ?? [], arguments: arguments, namedArguments: namedArguments) {
+            var localEnv = bindParameters(constructor, arguments: arguments, receiver: object, namedArguments: namedArguments)
             _ = execute(body: constructor.body, env: &localEnv, thisObject: object)
         }
         return .object(object)
@@ -3137,8 +3172,11 @@ private struct ExpressionParser {
                     return .array(Array(repeating: LocalValue.int(0), count: max(0, size)))
                 }
                 var arguments: [LocalValue] = []
+                var namedArguments: [(Int, String)] = []
                 if match("(") {
-                    arguments = parseArguments()
+                    let parsed = parseArgumentsWithRefs()
+                    arguments = parsed.values
+                    namedArguments = parsed.named
                 }
                 if position < chars.count && chars[position] == "{" {
                     if interpreter.hasClass(className) {
@@ -3151,7 +3189,7 @@ private struct ExpressionParser {
                             if c == "}" { depth -= 1; if depth == 0 { position += 1; break } }
                             raw.append(c); position += 1
                         }
-                        let object = interpreter.makeObject(className: className, arguments: arguments)
+                        let object = interpreter.makeObject(className: className, arguments: arguments, namedArguments: namedArguments)
                         if case .object(let localObject) = object {
                             for part in raw.split(separator: ",") {
                                 let pair = part.components(separatedBy: "=")
@@ -3168,7 +3206,7 @@ private struct ExpressionParser {
                     }
                     return parsePrimary()
                 }
-                return interpreter.makeObject(className: className, arguments: arguments)
+                return interpreter.makeObject(className: className, arguments: arguments, namedArguments: namedArguments)
             }
             let linqMembers = ["Where", "Select", "OrderBy", "OrderByDescending", "Any", "All", "First", "Count", "Sum", "Average", "Min", "Max"]
             if name.contains("."), linqMembers.contains(String(name.split(separator: ".").last ?? "")),
@@ -3226,7 +3264,7 @@ private struct ExpressionParser {
             if match("(") {
                 interpreter.pushEnv(env)
                 let parsed = parseArgumentsWithRefs()
-                let value = interpreter.callFunction(name: name, arguments: parsed.values, thisObject: thisObject, refTargets: parsed.refTargets)
+                let value = interpreter.callFunction(name: name, arguments: parsed.values, thisObject: thisObject, refTargets: parsed.refTargets, namedArguments: parsed.named)
                 interpreter.popEnv()
                 if let update = interpreter.lastEnvUpdate {
                     env[update.0] = update.1
@@ -3366,12 +3404,26 @@ private struct ExpressionParser {
     }
 
     // Arguments with ref/out targets: `Swap(ref a, ref b)`, `Try(out var n)`.
-    private mutating func parseArgumentsWithRefs() -> (values: [LocalValue], refTargets: [(Int, String)]) {
+    private mutating func parseArgumentsWithRefs() -> (values: [LocalValue], refTargets: [(Int, String)], named: [(Int, String)]) {
         var values: [LocalValue] = []
         var refTargets: [(Int, String)] = []
+        var named: [(Int, String)] = []
         skipSpaces()
-        if match(")") { return (values, refTargets) }
+        if match(")") { return (values, refTargets, named) }
         while true {
+            skipSpaces()
+            // Named argument: Greet(level: 5)
+            let savedNamed = position
+            let possibleName = parseName()
+            skipSpaces()
+            if !possibleName.isEmpty, !possibleName.contains("."),
+               position < chars.count, chars[position] == ":",
+               !(position + 1 < chars.count && chars[position + 1] == ":") {
+                position += 1
+                named.append((values.count, possibleName))
+            } else {
+                position = savedNamed
+            }
             skipSpaces()
             let rest = position < chars.count ? String(chars[position...]) : ""
             var consumedRef = false
@@ -3411,7 +3463,7 @@ private struct ExpressionParser {
             _ = match(")")
             break
         }
-        return (values, refTargets)
+        return (values, refTargets, named)
     }
 
     private mutating func parseArguments() -> [LocalValue] {
