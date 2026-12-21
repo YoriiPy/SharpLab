@@ -86,6 +86,7 @@ struct CodeEditor: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             parent.cursor = textView.selectedRange.location
+            scheduleHighlight(textView)
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -286,6 +287,36 @@ struct CodeEditor: UIViewRepresentable {
                     attributed.addAttribute(.foregroundColor, value: color, range: match.range)
                     if bold {
                         attributed.addAttribute(.font, value: UIFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .semibold), range: match.range)
+                    }
+                }
+            }
+            // Current line highlight
+            let cursorLocation = min(selected.location, ns.length)
+            let lineRange = ns.lineRange(for: NSRange(location: cursorLocation, length: 0))
+            attributed.addAttribute(.backgroundColor,
+                value: dark ? UIColor.white.withAlphaComponent(0.06) : UIColor.black.withAlphaComponent(0.05),
+                range: lineRange)
+            // Matching bracket highlight
+            if cursorLocation > 0 {
+                let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}", ")": "(", "]": "[", "}": "{"]
+                let textChars = Array(view.text)
+                let index = min(cursorLocation - 1, textChars.count - 1)
+                if index >= 0, let match = pairs[textChars[index]] {
+                    let opening = "([{".contains(textChars[index])
+                    var depth = 0
+                    var scan = index
+                    while scan >= 0 && scan < textChars.count {
+                        if textChars[scan] == textChars[index] { depth += 1 }
+                        if textChars[scan] == match {
+                            depth -= 1
+                            if depth == 0 {
+                                let nsIndex = (String(textChars.prefix(scan)) as NSString).length
+                                attributed.addAttribute(.backgroundColor, value: UIColor.systemGreen.withAlphaComponent(0.35),
+                                    range: NSRange(location: nsIndex, length: 1))
+                                break
+                            }
+                        }
+                        scan += opening ? 1 : -1
                     }
                 }
             }
