@@ -71,5 +71,5 @@ jobs:
         with:
           tag_name: v1.2.0
           name: SharpLab 1.2.0
-          body: SharpLab 1.2.0 — expanded offline C#: arrays, List, Dictionary, foreach, switch, try/catch, constructors, inheritance, string methods, Random, DateTime. Roslyn server when online.
+          body: "SharpLab 1.2.0 — expanded offline C#: arrays, List, Dictionary, foreach, switch, try/catch, constructors, inheritance, string methods, Random, DateTime. Roslyn server when online."
           files: SharpLab.ipa

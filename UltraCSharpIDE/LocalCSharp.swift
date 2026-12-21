@@ -955,7 +955,7 @@ private struct StatementParser {
                     if sawBrace && braceDepth == 0 {
                         index = text.index(after: index)
                         let rest = String(text[index...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                        if rest.hasPrefix("else") {
+                        if rest.hasPrefix("else") || rest.hasPrefix("catch") || rest.hasPrefix("finally") {
                             continue
                         }
                         return String(text[start..<index])
