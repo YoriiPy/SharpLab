@@ -858,6 +858,11 @@ struct WorkspaceView: View {
                 Section("Поиск и замена") {
                     TextField("Найти", text: $searchText).autocorrectionDisabled()
                     TextField("Заменить", text: $replaceText).autocorrectionDisabled()
+                    Button("Найти следующее") {
+                        guard !searchText.isEmpty else { return }
+                        command = .find(searchText)
+                        showSearch = false
+                    }
                     Button("Заменить всё") {
                         guard !searchText.isEmpty else { return }
                         command = .replaceAll(text.replacingOccurrences(of: searchText, with: replaceText))

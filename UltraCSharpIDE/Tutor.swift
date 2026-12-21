@@ -345,6 +345,11 @@ struct TutorView: View {
                         Label(item, systemImage: "lightbulb.fill").foregroundStyle(.yellow)
                     }
                 }
+                Section("План на сегодня") {
+                    Label("1. Исправь первую ошибку из панели Проблем и объясни себе её причину вслух.", systemImage: "1.circle.fill")
+                    Label("2. Сделай мини-задачу ниже без готового кода: сначала план словами, потом код.", systemImage: "2.circle.fill")
+                    Label("3. Открой словарь по теме, где ошибся, и ответь на вопрос «Подумай».", systemImage: "3.circle.fill")
+                }
                 Section("Мини-задача по слабому месту") {
                     Text(report.task.title).font(.headline)
                     Text(report.task.goal).font(.subheadline)

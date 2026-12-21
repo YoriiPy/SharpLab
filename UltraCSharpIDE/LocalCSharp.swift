@@ -343,7 +343,14 @@ enum LocalCSharp {
             let owner = chain.split(separator: ".").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
             let classes = parseClasses(files)
             var resolvedType: String? = nil
-            if memberInfos[owner] != nil || classes[owner] != nil {
+            let chainType: [String: String] = [
+                "Where": "List", "Select": "List", "OrderBy": "List", "OrderByDescending": "List", "ToList": "List",
+                "Trim": "string", "ToUpper": "string", "ToLower": "string", "Replace": "string", "Substring": "string",
+                "ToString": "string", "ReadLine": "string", "Split": "Array"
+            ]
+            if let chained = chainType[owner] {
+                resolvedType = chained
+            } else if memberInfos[owner] != nil || classes[owner] != nil {
                 resolvedType = owner
             } else if owner == "this" || owner == "base" {
                 // Enclosing class = last class declared before the cursor.

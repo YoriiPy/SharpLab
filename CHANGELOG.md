@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.5.0
+- Find next in file with wrap-around selection, chained member IntelliSense after LINQ/string methods, tutor daily plan.
+
 ## 3.4.5
 - Fix CodeEditor argument order (onQuickInfo before onScroll) from CI annotation.
 

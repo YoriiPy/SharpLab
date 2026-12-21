@@ -9,6 +9,7 @@ enum EditorCommand: Equatable {
     case replaceAll(String)
     case replaceRange(String, Int)
     case insertPair(String)
+    case find(String)
 }
 
 struct CodeEditor: UIViewRepresentable {
@@ -204,6 +205,19 @@ struct CodeEditor: UIViewRepresentable {
             case .insertPair(let value):
                 view.insertText(value)
                 move(view, offset: -1)
+            case .find(let query):
+                guard !query.isEmpty else { break }
+                let ns = view.text as NSString
+                let start = min(view.selectedRange.location + max(1, view.selectedRange.length), ns.length)
+                var found = ns.range(of: query, options: [.caseInsensitive], range: NSRange(location: start, length: ns.length - start))
+                if found.location == NSNotFound {
+                    found = ns.range(of: query, options: [.caseInsensitive])
+                }
+                if found.location != NSNotFound {
+                    view.selectedRange = found
+                    view.scrollRangeToVisible(found)
+                    view.becomeFirstResponder()
+                }
             }
             parent.cursor = view.selectedRange.location
         }
