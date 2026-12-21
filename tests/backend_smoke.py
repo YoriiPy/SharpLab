@@ -12,7 +12,14 @@ def post(path, data):
     result = json.load(urllib.request.urlopen(req, timeout=20))
     return round((time.time() - started) * 1000), result
 
+def get(path):
+    req = urllib.request.Request(BASE + "/" + path)
+    return json.load(urllib.request.urlopen(req, timeout=20))
+
 def main():
+    health = get("health")
+    assert health.get("sandbox") is True, health
+    print("sandbox health ok", health.get("version"))
     code = "using System; class Player{public int Health{get;set;} public void Heal(){}} class P{static void Main(){var p=new Player(); p.}}"
     ms, result = post("api/analyze", {"files":[{"path":"Program.cs","text":code}],"path":"Program.cs","position":code.rindex("p.")+2})
     names = [x["displayText"] for x in result["completions"]]
@@ -35,6 +42,10 @@ def main():
     ms, result = post("api/run", {"files":[{"path":"Program.cs","text":net}],"stdin":""})
     assert "blocked" in result["stdout"], result
     print("network sandbox ok", ms, "ms")
+    proc = "using System; using System.IO; class P{static void Main(){try{Console.WriteLine(File.ReadAllText(\"/proc/1/environ\").Length);}catch{Console.WriteLine(\"blocked\");}}}"
+    ms, result = post("api/run", {"files":[{"path":"Program.cs","text":proc}],"stdin":""})
+    assert "blocked" in result["stdout"] or result["stdout"].strip() == "0", result
+    print("proc sandbox ok", ms, "ms")
     loop = "using System; class P{static void Main(){long s=0; for(int i=0;i<1000000;i++) s+=i; Console.WriteLine(s);}}"
     ms, result = post("api/run", {"files":[{"path":"Program.cs","text":loop}],"stdin":""})
     assert result["stdout"].strip() == "499999500000", result

@@ -28,8 +28,16 @@ var app = builder.Build();
 
 var token = Environment.GetEnvironmentVariable("IDE_TOKEN") ?? "";
 var listenUrls = Environment.GetEnvironmentVariable("IDE_URLS") ?? "http://0.0.0.0:5187";
-if (string.IsNullOrEmpty(token) && !listenUrls.Contains("127.0.0.1") && !listenUrls.Contains("localhost"))
+bool IsLoopbackUrl(string value) =>
+    Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) && uri.IsLoopback;
+var loopbackOnly = listenUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).All(IsLoopbackUrl);
+if (string.IsNullOrEmpty(token) && !loopbackOnly)
     throw new InvalidOperationException("IDE_TOKEN is required for non-loopback listening (fail-closed).");
+var sandboxAvailable = File.Exists("/usr/bin/bwrap");
+var requireSandbox = !loopbackOnly || Environment.GetEnvironmentVariable("REQUIRE_SANDBOX") == "1";
+string TokenHash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+bool FixedEquals(string left, string right) =>
+    CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(TokenHash(left)), Encoding.UTF8.GetBytes(TokenHash(right)));
 var pairings = new ConcurrentDictionary<string, Pairing>();
 var analyzeCache = new ConcurrentDictionary<string, AnalyzeDto>();
 var runDllCache = new ConcurrentDictionary<string, byte[]>();
@@ -38,27 +46,52 @@ var analyzeSemaphore = new SemaphoreSlim(4, 4);
 string CacheKey(object value) => Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value)));
 bool ValidFiles(IReadOnlyList<SourceFile>? files) =>
     files is not null && files.Count <= 32
-    && files.All(f => f.Path.Length <= 256 && !f.Path.Contains("..") && !Path.IsPathRooted(f.Path) && f.Text.Length <= 128 * 1024)
-    && files.Sum(f => f.Text.Length) <= 512 * 1024
-    && files.Select(f => f.Path).Distinct().Count() == files.Count;
-var issuedTokens = new ConcurrentDictionary<string, byte>();
+    && files.All(f => f is not null
+        && !string.IsNullOrWhiteSpace(f.Path) && f.Path.Length <= 256
+        && !f.Path.Contains("..") && !Path.IsPathRooted(f.Path)
+        && !f.Path.Any(char.IsControl)
+        && f.Text is not null && Encoding.UTF8.GetByteCount(f.Text) <= 128 * 1024)
+    && files.Sum(f => Encoding.UTF8.GetByteCount(f.Text)) <= 512 * 1024
+    && files.Select(f => f.Path.TrimStart('.', '/')).Distinct(StringComparer.OrdinalIgnoreCase).Count() == files.Count;
+var issuedTokenHashes = new ConcurrentDictionary<string, byte>();
+var issuedTokensLock = new object();
+var pairingLock = new object();
 var stateDirectory = Environment.GetEnvironmentVariable("STATE_DIRECTORY") ?? "/tmp/ultra-csharp-ide";
 Directory.CreateDirectory(stateDirectory);
 var issuedTokensPath = Path.Combine(stateDirectory, "issued-tokens.txt");
 if (File.Exists(issuedTokensPath))
 {
+    var migrated = false;
     foreach (var line in File.ReadAllLines(issuedTokensPath))
-        if (!string.IsNullOrWhiteSpace(line)) issuedTokens[line.Trim()] = 0;
+    {
+        var value = line.Trim();
+        if (string.IsNullOrWhiteSpace(value)) continue;
+        if (value.StartsWith("sha256:", StringComparison.Ordinal))
+            issuedTokenHashes[value[7..]] = 0;
+        else
+        {
+            issuedTokenHashes[TokenHash(value)] = 0;
+            migrated = true;
+        }
+    }
+    if (migrated)
+    {
+        File.WriteAllLines(issuedTokensPath, issuedTokenHashes.Keys.Select(x => "sha256:" + x));
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            File.SetUnixFileMode(issuedTokensPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
 }
 app.Use(async (context, next) =>
 {
+    var pairPublic = context.Request.Path == "/api/pair/start"
+        || context.Request.Path.StartsWithSegments("/api/pair/status");
     if (!string.IsNullOrEmpty(token)
         && context.Request.Path != "/health"
-        && !context.Request.Path.StartsWithSegments("/api/pair"))
+        && !pairPublic)
     {
         var auth = context.Request.Headers.Authorization.ToString();
         var presented = auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..] : "";
-        if (!string.Equals(presented, token, StringComparison.Ordinal) && !issuedTokens.ContainsKey(presented))
+        if (!FixedEquals(presented, token) && !issuedTokenHashes.ContainsKey(TokenHash(presented)))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             await context.Response.WriteAsync("Unauthorized");
@@ -72,7 +105,8 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "7.8.0",
+    version = "8.0.0",
+    sandbox = sandboxAvailable,
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
 }));
@@ -96,23 +130,34 @@ app.MapGet("/api/pair/status/{id}", (string id) =>
 {
     if (!pairings.TryGetValue(id, out var pairing) || pairing.ExpiresAt < DateTimeOffset.UtcNow)
         return Results.NotFound();
-    var result = new PairStatusDto(pairing.Approved, pairing.Approved ? pairing.Token : null);
-    if (pairing.Approved) pairings.TryRemove(id, out _);
-    return Results.Ok(result);
+    if (!pairing.Approved) return Results.Ok(new PairStatusDto(false, null));
+    if (!pairings.TryRemove(id, out var claimed) || !claimed.Approved)
+        return Results.NotFound();
+    return Results.Ok(new PairStatusDto(true, claimed.Token));
 });
 
 app.MapPost("/api/pair/approve", (PairApproveRequest request, HttpContext context) =>
 {
     var auth = context.Request.Headers.Authorization.ToString();
-    if (!string.Equals(auth, $"Bearer {token}", StringComparison.Ordinal))
+    var presented = auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..] : "";
+    if (!FixedEquals(presented, token))
         return Results.Unauthorized();
-    var entry = pairings.FirstOrDefault(x => x.Value.Code == request.Code && x.Value.ExpiresAt >= DateTimeOffset.UtcNow);
-    if (entry.Key is null) return Results.NotFound();
-    var issued = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-    issuedTokens[issued] = 0;
-    File.AppendAllText(issuedTokensPath, issued + Environment.NewLine);
-    pairings[entry.Key] = entry.Value with { Approved = true, Token = issued };
-    return Results.Ok(new { ok = true });
+    lock (pairingLock)
+    {
+        var entry = pairings.FirstOrDefault(x => x.Value.Code == request.Code && !x.Value.Approved && x.Value.ExpiresAt >= DateTimeOffset.UtcNow);
+        if (entry.Key is null) return Results.NotFound();
+        var issued = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var hash = TokenHash(issued);
+        issuedTokenHashes[hash] = 0;
+        lock (issuedTokensLock)
+        {
+            File.AppendAllText(issuedTokensPath, "sha256:" + hash + Environment.NewLine);
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                File.SetUnixFileMode(issuedTokensPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        pairings[entry.Key] = entry.Value with { Approved = true, Token = issued };
+        return Results.Ok(new { ok = true });
+    }
 });
 
 app.MapPost("/api/diagnostics", (DiagnosticsRequest request, HttpContext context) =>
@@ -131,11 +176,12 @@ app.MapPost("/api/complete", async (CompletionRequest request) =>
 app.MapPost("/api/analyze", async (CompletionRequest request, HttpContext context) =>
 {
     if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
+    var key = CacheKey(request);
+    if (analyzeCache.TryGetValue(key, out var cached)) return Results.Ok(cached);
     if (!await analyzeSemaphore.WaitAsync(TimeSpan.FromSeconds(2))) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     try
     {
-    var key = CacheKey(request);
-    if (analyzeCache.TryGetValue(key, out var cached)) return Results.Ok(cached);
+    if (analyzeCache.TryGetValue(key, out cached)) return Results.Ok(cached);
     var result = await AnalyzeOnce(request, context.RequestAborted);
     if (analyzeCache.Count > 200) analyzeCache.Clear();
     analyzeCache[key] = result;
@@ -192,7 +238,7 @@ async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
     var projectId = ProjectId.CreateNewId();
     var solution = workspace.CurrentSolution
         .AddProject(projectId, "UserProject", "UserProject", LanguageNames.CSharp)
-        .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.ConsoleApplication))
+        .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable))
         .WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview));
 
     foreach (var reference in cachedReferences)
@@ -278,6 +324,7 @@ app.MapPost("/api/references", async (CompletionRequest request) =>
     var locations = new List<LocationDto>();
     foreach (var doc in document.Project.Documents)
     {
+        if (locations.Count >= 200) break;
         var docRoot = await doc.GetSyntaxRootAsync();
         var docModel = await doc.GetSemanticModelAsync();
         if (docRoot is null || docModel is null) continue;
@@ -298,7 +345,7 @@ Document? CreateDocument(CompletionRequest request)
     var projectId = ProjectId.CreateNewId();
     var solution = workspace.CurrentSolution
         .AddProject(projectId, "UserProject", "UserProject", LanguageNames.CSharp)
-        .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.ConsoleApplication))
+        .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable))
         .WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview));
     foreach (var reference in cachedReferences)
         solution = solution.AddMetadataReference(projectId, reference);
@@ -425,15 +472,22 @@ app.MapPost("/api/run", async (RunRequest request) =>
         }
         await File.WriteAllBytesAsync(dllPath, dllBytes);
 
+        var runtimeMajor = Environment.Version.Major;
         await File.WriteAllTextAsync(
             Path.Combine(directory, "UserProgram.runtimeconfig.json"),
-            """{"runtimeOptions":{"tfm":"net9.0","framework":{"name":"Microsoft.NETCore.App","version":"9.0.0"}}}""");
+            $$"""{"runtimeOptions":{"tfm":"net{{runtimeMajor}}.0","framework":{"name":"Microsoft.NETCore.App","version":"{{runtimeMajor}}.0.0"}}}""");
 
-        var useSandbox = File.Exists("/usr/bin/bwrap");
-        var start = useSandbox
+        if (requireSandbox && !sandboxAvailable)
+            return Results.Ok(new RunDto("", "Не запущено: песочница недоступна.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+        var dotnetPath = Environment.ProcessPath ?? "/opt/dotnet/dotnet";
+        var dotnetDirectory = Path.GetDirectoryName(dotnetPath) ?? "/opt/dotnet";
+        var binds = new List<string> { "--ro-bind /usr /usr" };
+        foreach (var path in new[] { "/lib", "/lib64", dotnetDirectory }.Distinct())
+            if (Directory.Exists(path)) binds.Add($"--ro-bind {path} {path}");
+        var start = sandboxAvailable
             ? new ProcessStartInfo("/usr/bin/bwrap",
-                $"--ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /opt/dotnet /opt/dotnet --bind \"{directory}\" \"{directory}\" --dev /dev --proc /proc --unshare-net --die-with-parent /opt/dotnet/dotnet \"{dllPath}\"")
-            : new ProcessStartInfo("dotnet", $"\"{dllPath}\"");
+                string.Join(" ", binds) + $" --bind \"{directory}\" \"{directory}\" --dev /dev --proc /proc --unshare-net --unshare-pid --unshare-ipc --unshare-uts --cap-drop ALL --new-session --die-with-parent \"{dotnetPath}\" \"{dllPath}\"")
+            : new ProcessStartInfo(dotnetPath, $"\"{dllPath}\"");
         start.WorkingDirectory = directory;
         start.RedirectStandardInput = true;
         start.RedirectStandardOutput = true;
@@ -450,32 +504,42 @@ app.MapPost("/api/run", async (RunRequest request) =>
         start.Environment["DOTNET_TieredPGO"] = "0";
         start.Environment["DOTNET_TC_QuickJitForLoops"] = "1";
         start.Environment["HOME"] = directory;
+        start.Environment["TMPDIR"] = directory;
+        start.Environment["LANG"] = "ru_RU.UTF-8";
+        start.Environment["DOTNET_GCHeapHardLimit"] = "0x10000000";
 
         using var process = Process.Start(start)!;
-        async Task<string> ReadLimited(StreamReader reader)
+        var stdoutBuilder = new StringBuilder();
+        var stderrBuilder = new StringBuilder();
+        async Task ReadLimited(StreamReader reader, StringBuilder builder)
         {
             var buffer = new char[4096];
-            var builder = new StringBuilder();
             while (true)
             {
                 var read = await reader.ReadAsync(buffer, 0, buffer.Length);
                 if (read == 0) break;
-                if (builder.Length < 64_000)
-                    builder.Append(buffer, 0, Math.Min(read, 64_000 - builder.Length));
+                lock (builder)
+                {
+                    if (builder.Length < 64_000)
+                        builder.Append(buffer, 0, Math.Min(read, 64_000 - builder.Length));
+                }
                 if (builder.Length >= 64_000)
                 {
                     try { process.Kill(entireProcessTree: true); } catch { }
                     break;
                 }
             }
-            return builder.ToString();
+        }
+        string Snapshot(StringBuilder builder)
+        {
+            lock (builder) return builder.ToString();
         }
         var stdinTask = Task.Run(async () =>
         {
             try { await process.StandardInput.WriteAsync(request.Stdin ?? ""); process.StandardInput.Close(); } catch { }
         });
-        var stdoutTask = ReadLimited(process.StandardOutput);
-        var stderrTask = ReadLimited(process.StandardError);
+        var stdoutTask = ReadLimited(process.StandardOutput, stdoutBuilder);
+        var stderrTask = ReadLimited(process.StandardError, stderrBuilder);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try
         {
@@ -484,11 +548,13 @@ app.MapPost("/api/run", async (RunRequest request) =>
         catch (OperationCanceledException)
         {
             try { process.Kill(entireProcessTree: true); } catch { }
-            return Results.Ok(new RunDto(await stdoutTask, "Остановлено: слишком долго (15 секунд).", 124, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+            await Task.WhenAny(Task.WhenAll(stdoutTask, stderrTask), Task.Delay(2000));
+            return Results.Ok(new RunDto(Snapshot(stdoutBuilder), "Остановлено: слишком долго (15 секунд).", 124, (int)stopwatch.ElapsedMilliseconds, diagnostics));
         }
 
-        var stdout = Limit(await stdoutTask);
-        var stderr = Limit(await stderrTask);
+        await Task.WhenAny(Task.WhenAll(stdoutTask, stderrTask), Task.Delay(2000));
+        var stdout = Limit(Snapshot(stdoutBuilder));
+        var stderr = Limit(Snapshot(stderrBuilder));
         var runResult = new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics);
         return Results.Ok(runResult);
     }

@@ -1,5 +1,13 @@
 # SharpLab changelog
 
+## 8.0.0
+- Backend sandbox is fail-closed outside loopback, health reports sandbox availability, and bwrap now unshares PID/IPC/UTS, drops capabilities and starts a new session.
+- Backend run process has a 256 MB GC heap hard limit, TMPDIR inside the run directory and bounded stdout/stderr reader waits.
+- Pairing claim and approve are atomic; issued tokens are stored as SHA-256 hashes with 0600 permissions and legacy plaintext tokens migrate on startup.
+- Auth comparison is fixed-time, pair approve is no longer exempt from the auth middleware, and loopback URL parsing cannot be bypassed by substring.
+- File validation rejects nulls, control characters and duplicate paths case-insensitively, and limits are measured in UTF-8 bytes.
+- Analyze cache is checked before taking an analysis slot; references stop at 200 locations across all documents.
+
 ## 7.9.0
 - Fixed Сейф с кодом template: removed an extra opening brace that made the template invalid C#.
 - Typing path: completions stay immediate, while diagnostics, tutor history and autosave are debounced by 350 ms.
