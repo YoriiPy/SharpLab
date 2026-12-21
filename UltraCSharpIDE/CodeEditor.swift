@@ -342,8 +342,12 @@ struct CodeEditor: UIViewRepresentable {
                 attributed.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
                 attributed.addAttribute(.underlineColor, value: isError ? UIColor.systemRed : UIColor.systemOrange, range: range)
             }
-            view.attributedText = attributed
+            let offset = view.contentOffset
+            view.textStorage.beginEditing()
+            view.textStorage.setAttributedString(attributed)
+            view.textStorage.endEditing()
             view.selectedRange = selected
+            view.contentOffset = offset
         }
     }
 }

@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.0
-          name: SharpLab 3.0.0
-          body: "SharpLab latest — no minimap, 44pt accessory, 350ms semantic debounce."
+          tag_name: v3.0.1
+          name: SharpLab 3.0.1
+          body: "SharpLab latest — highlight via textStorage preserving scroll."
           files: SharpLab.ipa
