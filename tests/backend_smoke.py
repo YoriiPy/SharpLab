@@ -32,6 +32,11 @@ def main():
     ms, result = post("api/run", {"files":[{"path":"Program.cs","text":net}],"stdin":""})
     assert "blocked" in result["stdout"], result
     print("network sandbox ok", ms, "ms")
+    loop = "using System; class P{static void Main(){long s=0; for(int i=0;i<1000000;i++) s+=i; Console.WriteLine(s);}}"
+    ms, result = post("api/run", {"files":[{"path":"Program.cs","text":loop}],"stdin":""})
+    assert result["stdout"].strip() == "499999500000", result
+    assert ms < 3000, ms
+    print("jit canary ok", ms, "ms")
 
 if __name__ == "__main__":
     main()

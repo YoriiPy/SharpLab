@@ -71,7 +71,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "4.0.0",
+    version = "5.5.0",
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
 }));
@@ -426,6 +426,12 @@ app.MapPost("/api/run", async (RunRequest request) =>
         start.Environment.Clear();
         start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
         start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        // Real RyuJIT in the separate user process: no ReadyToRun image,
+        // tiered compilation on, quick JIT for loops, no PGO profiling.
+        start.Environment["DOTNET_ReadyToRun"] = "0";
+        start.Environment["DOTNET_TieredCompilation"] = "1";
+        start.Environment["DOTNET_TieredPGO"] = "0";
+        start.Environment["DOTNET_TC_QuickJitForLoops"] = "1";
         start.Environment["HOME"] = directory;
 
         using var process = Process.Start(start)!;

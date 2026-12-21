@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.5.0
+- Backend user process runs with real RyuJIT flags (ReadyToRun off, tiered compilation on, QuickJitForLoops), health version 5.5.0, JIT canary loop test in backend smoke.
+
 ## 5.4.0
 - Keyboard layer cycle Лат→Код→Рус, swipe-up alternatives on symbol strip (;+newline, =→==, /→//), Tab snippet expansion (cw/if/for/fore/while/prop/cls/void/try), error tick strip on editor right edge.
 
