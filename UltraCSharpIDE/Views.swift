@@ -288,10 +288,10 @@ struct WorkspaceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { showFiles = true } label: { Image(systemName: "folder") }
-                Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
-                Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
-                Button { command = .redo } label: { Image(systemName: "arrow.uturn.forward") }
+                Button { showFiles = true } label: { Image(systemName: "folder") }.accessibilityLabel("Файлы проекта")
+                Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Поиск и навигация")
+                Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Отменить")
+                Button { command = .redo } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Повторить")
                 Button { command = .hideKeyboard } label: { Image(systemName: "keyboard.chevron.compact.down") }
                 Menu {
                     Button { command = .replaceAll(formatCode(text)) } label: { Label("Форматировать отступы", systemImage: "text.alignleft") }
