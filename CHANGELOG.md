@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 8.2.0
+- Hardware keyboard shortcuts: Cmd+R run/stop, Cmd+S save, Cmd+F find, Cmd+/ comment, Cmd+D duplicate line, Cmd+Shift+K delete line.
+
 ## 8.1.0
 - Run button becomes a red Stop button while a program runs, in both portrait bottom bar and landscape compact bar; keyboard Run also toggles stop.
 - Local VM checks a stop flag in statements and loops; server run is cancelled through the Swift task.

@@ -572,6 +572,8 @@ struct WorkspaceView: View {
                 animations: store.settings.animations,
                 onRun: { runFromKeyboard() },
                 onConsole: { consoleTab = 0; showConsole = true },
+                onSave: { saveCurrent(); status = "Сохранено" },
+                onFind: { showSearch = true },
                 landscape: landscape,
                 onFontSize: { store.settings.fontSize = $0 },
                 onTextChanged: scheduleAnalysis,

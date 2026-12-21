@@ -14,6 +14,32 @@ enum EditorCommand: Equatable {
     case moveLineUp, moveLineDown, indentLine, outdentLine, selectLine
 }
 
+final class CodeTextView: UITextView {
+    var onRunShortcut: () -> Void = {}
+    var onSaveShortcut: () -> Void = {}
+    var onFindShortcut: () -> Void = {}
+    var onCommentShortcut: () -> Void = {}
+    var onDuplicateShortcut: () -> Void = {}
+    var onDeleteLineShortcut: () -> Void = {}
+
+    override var keyCommands: [UIKeyCommand]? {
+        [
+            UIKeyCommand(title: "Пуск / Стоп", action: #selector(runShortcut), input: "r", modifierFlags: .command),
+            UIKeyCommand(title: "Сохранить", action: #selector(saveShortcut), input: "s", modifierFlags: .command),
+            UIKeyCommand(title: "Найти", action: #selector(findShortcut), input: "f", modifierFlags: .command),
+            UIKeyCommand(title: "Комментарий", action: #selector(commentShortcut), input: "/", modifierFlags: .command),
+            UIKeyCommand(title: "Дублировать строку", action: #selector(duplicateShortcut), input: "d", modifierFlags: .command),
+            UIKeyCommand(title: "Удалить строку", action: #selector(deleteLineShortcut), input: "k", modifierFlags: [.command, .shift])
+        ]
+    }
+    @objc private func runShortcut() { onRunShortcut() }
+    @objc private func saveShortcut() { onSaveShortcut() }
+    @objc private func findShortcut() { onFindShortcut() }
+    @objc private func commentShortcut() { onCommentShortcut() }
+    @objc private func duplicateShortcut() { onDuplicateShortcut() }
+    @objc private func deleteLineShortcut() { onDeleteLineShortcut() }
+}
+
 struct CodeEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var cursor: Int
@@ -30,6 +56,8 @@ struct CodeEditor: UIViewRepresentable {
     var animations: Bool = true
     var onRun: () -> Void = {}
     var onConsole: () -> Void = {}
+    var onSave: () -> Void = {}
+    var onFind: () -> Void = {}
     var landscape: Bool = false
     var onFontSize: (Double) -> Void = { _ in }
     var onTextChanged: () -> Void
@@ -39,8 +67,8 @@ struct CodeEditor: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeUIView(context: Context) -> CodeTextView {
+        let view = CodeTextView()
         view.delegate = context.coordinator
         view.backgroundColor = theme.bg.ui
         view.textColor = theme.base.ui
@@ -54,6 +82,7 @@ struct CodeEditor: UIViewRepresentable {
         view.smartInsertDeleteType = .no
         view.textContainerInset = UIEdgeInsets(top: 12, left: 44, bottom: 80, right: 8)
         context.coordinator.textView = view
+        wireShortcuts(view, context: context)
         context.coordinator.installKeyboard(in: view)
         let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPressed(_:)))
         longPress.minimumPressDuration = 0.55
@@ -67,7 +96,7 @@ struct CodeEditor: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: CodeTextView, context: Context) {
         context.coordinator.parent = self
         if view.text != text {
             let selected = view.selectedRange
@@ -81,6 +110,7 @@ struct CodeEditor: UIViewRepresentable {
         view.textColor = theme.base.ui
         view.tintColor = theme.accent.ui
         context.coordinator.textView = view
+        wireShortcuts(view, context: context)
         context.coordinator.installKeyboard(in: view)
         view.textContainer.lineBreakMode = lineWrap ? .byWordWrapping : .byClipping
         view.textContainer.widthTracksTextView = lineWrap
@@ -90,6 +120,15 @@ struct CodeEditor: UIViewRepresentable {
                 self.command = nil
             }
         }
+    }
+
+    private func wireShortcuts(_ view: CodeTextView, context: Context) {
+        view.onRunShortcut = { onRun() }
+        view.onSaveShortcut = { onSave() }
+        view.onFindShortcut = { onFind() }
+        view.onCommentShortcut = { context.coordinator.execute(.toggleComment, in: view) }
+        view.onDuplicateShortcut = { context.coordinator.execute(.duplicateLine, in: view) }
+        view.onDeleteLineShortcut = { context.coordinator.execute(.deleteLine, in: view) }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
