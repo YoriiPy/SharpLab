@@ -32,8 +32,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gasan.ultracsharpide
-        MARKETING_VERSION: "2.0.0"
-        CURRENT_PROJECT_VERSION: "13"
+        MARKETING_VERSION: "2.0.1"
+        CURRENT_PROJECT_VERSION: "14"
         ARCHS: arm64
         VALID_ARCHS: arm64
         SWIFT_VERSION: "5.9"

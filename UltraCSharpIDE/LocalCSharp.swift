@@ -532,6 +532,10 @@ final class LocalInterpreter {
             let expr = String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespaces)
             return .returned(expr.isEmpty ? .null : evaluate(expr, env: &env, thisObject: thisObject))
         }
+        if trimmed.hasPrefix("await ") {
+            _ = evaluate(String(trimmed.dropFirst(6)), env: &env, thisObject: thisObject)
+            return .normal
+        }
         if trimmed.hasPrefix("throw") {
             let expr = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             return .thrown(expr.isEmpty ? "Exception" : evaluate(expr, env: &env, thisObject: thisObject).text)
@@ -719,6 +723,11 @@ final class LocalInterpreter {
     }
 
     fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?) -> LocalValue {
+        if name == "Task.Delay" || name == "Thread.Sleep" {
+            let milliseconds = min(2000, max(0, Int(arguments.first?.number ?? 0)))
+            if milliseconds > 0 { Thread.sleep(forTimeInterval: Double(milliseconds) / 1000) }
+            return .null
+        }
         if name == "Console.ReadKey" {
             if inputLines.isEmpty { return .string("") }
             let line = inputLines[0]
