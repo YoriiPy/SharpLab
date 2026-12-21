@@ -306,6 +306,7 @@ enum LocalCSharp {
             ("Enum значения", "using System; enum Color{Red=5,Green,Blue} class P{static void Main(){Console.WriteLine((int)Color.Green);}}", "6"),
             ("Комментарии", "using System; class P{static void Main(){// } скобка в комментарии\nConsole.WriteLine(1); /* ; */ Console.WriteLine(2);}}", "1\n2"),
             ("WriteLine формат", "using System; class P{static void Main(){Console.WriteLine(\"hp={0} mp={1}\", 100, 50);}}", "hp=100 mp=50"),
+            ("Target-typed new", "using System; using System.Collections.Generic; class P{static void Main(){List<int> xs=new(); xs.Add(7); Console.WriteLine(xs[0]);}}", "7"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -685,7 +686,14 @@ final class LocalInterpreter {
             return .normal
         }
         if let declaration = parseDeclaration(trimmed) {
-            env[declaration.name] = declaration.value.map { evaluate($0, env: &env, thisObject: thisObject) } ?? defaultValue(declaration.type)
+            if let raw = declaration.value?.trimmingCharacters(in: .whitespaces),
+               raw.hasPrefix("new()") || raw.hasPrefix("new ()") || raw.hasPrefix("new {") || raw.hasPrefix("new{") {
+                let suffix = String(raw.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                let rewritten = "new " + declaration.type + (suffix.hasPrefix("(") ? suffix : "()" + suffix)
+                env[declaration.name] = evaluate(rewritten, env: &env, thisObject: thisObject)
+            } else {
+                env[declaration.name] = declaration.value.map { evaluate($0, env: &env, thisObject: thisObject) } ?? defaultValue(declaration.type)
+            }
             return .normal
         }
         if let assignment = parseAssignment(trimmed) {
