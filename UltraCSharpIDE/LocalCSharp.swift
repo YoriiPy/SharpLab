@@ -937,6 +937,29 @@ final class LocalInterpreter {
                         let startIndex = text.index(text.startIndex, offsetBy: start)
                         let endIndex = text.index(startIndex, offsetBy: length)
                         return .string(String(text[startIndex..<endIndex]))
+                    case "PadLeft":
+                        let width = Int(arguments.first?.number ?? 0)
+                        let pad = arguments.count > 1 ? (arguments[1].text.first ?? " ") : " "
+                        return .string(text.count >= width ? text : String(repeating: String(pad), count: width - text.count) + text)
+                    case "PadRight":
+                        let width = Int(arguments.first?.number ?? 0)
+                        let pad = arguments.count > 1 ? (arguments[1].text.first ?? " ") : " "
+                        return .string(text.count >= width ? text : text + String(repeating: String(pad), count: width - text.count))
+                    case "Remove":
+                        let start = max(0, min(text.count, Int(arguments.first?.number ?? 0)))
+                        let count = arguments.count > 1 ? max(0, min(text.count - start, Int(arguments[1].number))) : text.count - start
+                        var chars = Array(text); chars.removeSubrange(start..<(start + count))
+                        return .string(String(chars))
+                    case "Insert":
+                        let start = max(0, min(text.count, Int(arguments.first?.number ?? 0)))
+                        var chars = Array(text); chars.insert(contentsOf: Array(arguments.count > 1 ? arguments[1].text : ""), at: start)
+                        return .string(String(chars))
+                    case "LastIndexOf":
+                        let needle = arguments.first?.text ?? ""
+                        if let range = text.range(of: needle, options: .backwards) {
+                            return .int(text.distance(from: text.startIndex, to: range.lowerBound))
+                        }
+                        return .int(-1)
                     case "Append":
                         lastEnvUpdate = (parts[0], .string(text + (arguments.first?.text ?? ""))); return .string(text + (arguments.first?.text ?? ""))
                     case "AppendLine":
