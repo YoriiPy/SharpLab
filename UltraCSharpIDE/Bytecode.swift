@@ -163,15 +163,22 @@ enum BytecodeVM {
         var variables = input
         var stack: [Double] = []
         stack.reserveCapacity(program.instructions.count)
-        for instruction in program.instructions {
+        var pc = 0
+        var steps = 0
+        while pc < program.instructions.count {
+            steps += 1
+            if steps > 200_000 { return nil }
+            let instruction = program.instructions[pc]
+            pc += 1
             switch instruction {
             case .pushInt(let value): stack.append(Double(value))
             case .pushDouble(let value): stack.append(value)
             case .pushBool(let value): stack.append(value ? 1 : 0)
-            case .jump, .jumpIfFalse:
-                // Control flow instructions are reserved for statement-level
-                // bytecode; expression programs never emit them yet.
-                return nil
+            case .jump(let target):
+                pc = target
+            case .jumpIfFalse(let target):
+                guard let value = stack.popLast() else { return nil }
+                if value == 0 { pc = target }
             case .storeVar(let name):
                 guard let value = stack.last else { return nil }
                 variables[name] = value
