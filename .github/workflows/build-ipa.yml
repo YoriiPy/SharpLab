@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.4.5
-          name: SharpLab 2.4.5
-          body: "SharpLab latest — home local-first status and empty state."
+          tag_name: v2.5.0
+          name: SharpLab 2.5.0
+          body: "SharpLab latest — audit P0 fixes: keyword boundaries, Length/Count, comparison assignment, Russian keyboard, line number gutter."
           files: SharpLab.ipa

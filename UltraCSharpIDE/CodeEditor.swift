@@ -35,8 +35,8 @@ struct CodeEditor: UIViewRepresentable {
         view.spellCheckingType = .no
         view.smartQuotesType = .no
         view.smartDashesType = .no
-        view.keyboardType = .asciiCapable
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 80, right: 8)
+        view.smartInsertDeleteType = .no
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 44, bottom: 80, right: 8)
         view.inputAccessoryView = context.coordinator.makeAccessory()
         view.text = text
         context.coordinator.highlight(view)

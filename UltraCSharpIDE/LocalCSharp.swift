@@ -297,6 +297,9 @@ enum LocalCSharp {
             ("StringBuilder", "using System; using System.Text; class P{static void Main(){var b=new StringBuilder(); b.Append(\"hp\"); b.Append(\"=100\"); Console.WriteLine(b.ToString());}}", "hp=100"),
             ("TryParse", "using System; class P{static void Main(){if(int.TryParse(\"42\", out var n)) Console.WriteLine(n+1);}}", "43"),
             ("Dictionary initializer", "using System; using System.Collections.Generic; class P{static void Main(){var d=new Dictionary<string,int>{{\"hp\",100},{\"mp\",50}}; Console.WriteLine(d[\"hp\"]+d[\"mp\"]);}}", "150"),
+            ("Length и Count", "using System; using System.Collections.Generic; class P{static void Main(){int[] a={1,2,3}; var l=new List<int>{1,2,3,4}; Console.WriteLine(a.Length+l.Count);}}", "7"),
+            ("double и format", "using System; class P{static void Main(){double x=1.5; int format=0; format=5; Console.WriteLine(x+format);}}", "6.5"),
+            ("Присваивание сравнения", "using System; class P{static void Main(){bool ok=false; int x=2; ok=x==2; Console.WriteLine(ok);}}", "True"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -543,12 +546,19 @@ final class LocalInterpreter {
         return .normal
     }
 
+    private func hasKeyword(_ text: String, _ keyword: String) -> Bool {
+        guard text.hasPrefix(keyword) else { return false }
+        let rest = text.dropFirst(keyword.count)
+        guard let first = rest.first else { return true }
+        return !(first.isLetter || first.isNumber || first == "_")
+    }
+
     private func execute(statement: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
         let trimmed = statement.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed.hasPrefix("using ") || trimmed.hasPrefix("namespace ") { return .normal }
         if trimmed == "break" { return .breakLoop }
         if trimmed == "continue" { return .continueLoop }
-        if trimmed.hasPrefix("return") {
+        if hasKeyword(trimmed, "return") {
             let expr = String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespaces)
             return .returned(expr.isEmpty ? .null : evaluate(expr, env: &env, thisObject: thisObject))
         }
@@ -556,23 +566,23 @@ final class LocalInterpreter {
             _ = evaluate(String(trimmed.dropFirst(6)), env: &env, thisObject: thisObject)
             return .normal
         }
-        if trimmed.hasPrefix("throw") {
+        if hasKeyword(trimmed, "throw") {
             let expr = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             return .thrown(expr.isEmpty ? "Exception" : evaluate(expr, env: &env, thisObject: thisObject).text)
         }
-        if trimmed.hasPrefix("foreach") {
+        if hasKeyword(trimmed, "foreach") {
             return executeForeach(trimmed, env: &env, thisObject: thisObject)
         }
-        if trimmed.hasPrefix("switch") {
+        if hasKeyword(trimmed, "switch") {
             return executeSwitch(trimmed, env: &env, thisObject: thisObject)
         }
-        if trimmed.hasPrefix("try") {
+        if hasKeyword(trimmed, "try") {
             return executeTry(trimmed, env: &env, thisObject: thisObject)
         }
-        if trimmed.hasPrefix("if") {
+        if hasKeyword(trimmed, "if") {
             return executeIf(trimmed, env: &env, thisObject: thisObject)
         }
-        if trimmed.hasPrefix("do") {
+        if hasKeyword(trimmed, "do") {
             guard let block = blockBody(trimmed) else { return .normal }
             let afterBlock = trimmed.components(separatedBy: "while").last ?? ""
             let condition = parenthesized("while" + afterBlock) ?? "false"
@@ -586,7 +596,7 @@ final class LocalInterpreter {
             }
             return .normal
         }
-        if trimmed.hasPrefix("while") {
+        if hasKeyword(trimmed, "while") {
             guard let condition = parenthesized(trimmed), let block = blockBody(trimmed) else { return .normal }
             while evaluate(condition, env: &env, thisObject: thisObject).truthy {
                 steps += 1
@@ -597,7 +607,7 @@ final class LocalInterpreter {
             }
             return .normal
         }
-        if trimmed.hasPrefix("for") {
+        if hasKeyword(trimmed, "for") {
             return executeFor(trimmed, env: &env, thisObject: thisObject)
         }
         if trimmed.hasPrefix("Console.WriteLine") || trimmed.hasPrefix("Console.Write") {
@@ -1059,9 +1069,30 @@ final class LocalInterpreter {
             let target = String(statement.dropLast(2)).trimmingCharacters(in: .whitespaces)
             return (target, "\(target) - 1")
         }
-        let parts = splitTopLevel(statement, separator: "=")
-        guard parts.count == 2, !statement.contains("=="), !statement.contains(">="), !statement.contains("<="), !statement.contains("!=") else { return nil }
-        return (parts[0].trimmingCharacters(in: .whitespaces), parts[1])
+        // First top-level single '=' (not ==, >=, <=, !=)
+        let chars = Array(statement)
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for index in chars.indices {
+            let char = chars[index]
+            if escaped { escaped = false; continue }
+            if char == "\\" && inString { escaped = true; continue }
+            if char == "\"" { inString.toggle(); continue }
+            if inString { continue }
+            if char == "(" || char == "[" || char == "{" { depth += 1 }
+            if char == ")" || char == "]" || char == "}" { depth -= 1 }
+            if char == "=" && depth == 0 {
+                let prev: Character? = index > 0 ? chars[index - 1] : nil
+                let next: Character? = index + 1 < chars.count ? chars[index + 1] : nil
+                if next == "=" || prev == "=" || prev == ">" || prev == "<" || prev == "!" { continue }
+                let target = String(chars[..<index]).trimmingCharacters(in: .whitespaces)
+                let expression = String(chars[(index + 1)...])
+                guard !target.isEmpty, !target.contains(" ") || target.contains(".") || target.contains("[") else { return nil }
+                return (target, expression)
+            }
+        }
+        return nil
     }
 
     private func parenthesized(_ text: String) -> String? {
@@ -1563,7 +1594,14 @@ private struct ExpressionParser {
                 let parts = name.split(separator: ".").map(String.init)
                 if parts.count == 2 {
                     if parts[1] == "Length" || parts[1] == "Count" {
-                        if let value = env[parts[0]] { return .int(value.text.count) }
+                        if let value = env[parts[0]] {
+                            switch value {
+                            case .array(let values): return .int(values.count)
+                            case .dictionary(let values): return .int(values.count)
+                            case .string(let text): return .int(text.count)
+                            default: break
+                            }
+                        }
                     }
                     if let stored = env[parts[0]], case .object(let object) = stored {
                         return object.fields[parts[1]] ?? .null
