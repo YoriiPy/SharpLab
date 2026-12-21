@@ -370,10 +370,17 @@ struct WorkspaceView: View {
             HStack(spacing: 6) {
                 ForEach(completions.prefix(30)) { item in
                     Button { applyCompletion(item) } label: {
-                        VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(completionBadge(item.kind))
+                                .font(.caption2.weight(.black).monospaced())
+                                .foregroundStyle(.white)
+                                .frame(width: 20, height: 20)
+                                .background(completionColor(item.kind), in: RoundedRectangle(cornerRadius: 5))
+                            VStack(alignment: .leading, spacing: 1) {
                             Text(item.displayText).font(.caption.weight(.bold)).lineLimit(1)
                             if let detail = item.detail, !detail.isEmpty {
                                 Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
                             }
                         }
                         .padding(.horizontal, 9)
@@ -387,6 +394,33 @@ struct WorkspaceView: View {
             .padding(.vertical, 5)
         }
         .background(.ultraThinMaterial)
+    }
+
+    private func completionBadge(_ kind: String?) -> String {
+        switch (kind ?? "").lowercased() {
+        case let k where k.contains("method"): return "M"
+        case let k where k.contains("property"): return "P"
+        case let k where k.contains("field"): return "F"
+        case let k where k.contains("class"): return "C"
+        case let k where k.contains("interface"): return "I"
+        case let k where k.contains("enum"): return "E"
+        case let k where k.contains("keyword"): return "K"
+        case let k where k.contains("namespace"): return "N"
+        case let k where k.contains("snippet"): return "S"
+        default: return "•"
+        }
+    }
+
+    private func completionColor(_ kind: String?) -> Color {
+        switch completionBadge(kind) {
+        case "M": return .orange
+        case "P", "F": return .green
+        case "C", "I", "E": return .teal
+        case "K": return .purple
+        case "N": return .blue
+        case "S": return .pink
+        default: return .gray
+        }
     }
 
     private var lineNumbers: some View {
