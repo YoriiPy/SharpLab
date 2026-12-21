@@ -875,6 +875,12 @@ struct WorkspaceView: View {
     private func scheduleAnalysis() {
         saveCurrent()
         analysisTask?.cancel()
+        // Local result immediately: typing never waits for debounce or network.
+        if let current, current.isCode {
+            let payloads = sourcePayloads()
+            diagnostics = LocalCSharp.diagnostics(files: payloads)
+            completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
+        }
         analysisTask = Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, let current, current.isCode else { return }

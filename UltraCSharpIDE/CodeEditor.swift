@@ -75,7 +75,7 @@ struct CodeEditor: UIViewRepresentable {
                 self.highlight(view)
             }
             highlightWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
         }
 
         func textViewDidChange(_ textView: UITextView) {
