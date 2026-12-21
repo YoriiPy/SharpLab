@@ -981,6 +981,8 @@ enum LocalCSharp {
             ("Перегрузки по типу", "using System; class P{static string Show(int x){return \"int\";} static string Show(string x){return \"string\";} static void Main(){Console.WriteLine(Show(5)); Console.WriteLine(Show(\"hi\"));}}", "int\nstring"),
             ("ref параметры", "using System; class P{static void Swap(ref int a, ref int b){int t=a; a=b; b=t;} static void Main(){int x=3; int y=7; Swap(ref x, ref y); Console.WriteLine(x); Console.WriteLine(y);}}", "7\n3"),
             ("out параметр", "using System; class P{static bool Half(int value, out int result){result=value/2; return value%2==0;} static void Main(){if(Half(10, out var half)) Console.WriteLine(half); Console.WriteLine(Half(7, out var odd)); Console.WriteLine(odd);}}", "5\nFalse\n3"),
+            ("List параметр aliasing", "using System; using System.Collections.Generic; class P{static void AddLoot(List<string> items){items.Add(\"ключ\");} static void Main(){var loot=new List<string>{\"меч\"}; AddLoot(loot); Console.WriteLine(loot.Count); Console.WriteLine(loot[1]);}}", "2\nключ"),
+            ("Dictionary параметр aliasing", "using System; using System.Collections.Generic; class P{static void SetPrice(Dictionary<string,int> prices){prices[\"меч\"]=50;} static void Main(){var prices=new Dictionary<string,int>(); SetPrice(prices); Console.WriteLine(prices[\"меч\"]);}}", "50"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -2163,6 +2165,21 @@ final class LocalInterpreter {
             let kind = index < method.parameterKinds.count ? method.parameterKinds[index] : ""
             if kind == "ref" || kind == "out" {
                 lastEnvUpdates.append((variable, localEnv[method.parameters[index]] ?? .null))
+            } else if variable.hasPrefix("\u{1}") {
+                // List/Dictionary/array parameters are references in C#:
+                // mutations inside the method are visible to the caller.
+                // Reassignment of the parameter itself is not.
+                let parameter = method.parameters[index]
+                let final = localEnv[parameter] ?? .null
+                let reassigned = method.body.range(of: "\\b" + parameter + "\\s*=[^=]", options: .regularExpression) != nil
+                switch final {
+                case .array, .dictionary:
+                    if !reassigned {
+                        lastEnvUpdates.append((String(variable.dropFirst()), final))
+                    }
+                default:
+                    break
+                }
             }
         }
         if case .returned(let value) = flow { return value }
@@ -3104,7 +3121,19 @@ private struct ExpressionParser {
                 break
             }
             if !consumedRef {
-                values.append(parseExpression())
+                // Plain variable argument: remember name for collection
+                // reference-semantics writeback (List/Dictionary params).
+                let saved = position
+                let name = parseName()
+                skipSpaces()
+                if !name.isEmpty, !name.contains("."),
+                   position < chars.count, chars[position] == "," || chars[position] == ")" {
+                    refTargets.append((values.count, "\u{1}" + name))
+                    values.append(env[name] ?? .null)
+                } else {
+                    position = saved
+                    values.append(parseExpression())
+                }
             }
             if match(",") { continue }
             _ = match(")")
