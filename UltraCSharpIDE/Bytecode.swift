@@ -15,6 +15,8 @@ enum BytecodeInstruction: Equatable {
     case negate, not
     case equal, notEqual, less, lessOrEqual, greater, greaterOrEqual
     case and, or
+    case jump(Int)
+    case jumpIfFalse(Int)
 }
 
 struct BytecodeProgram {
@@ -166,6 +168,10 @@ enum BytecodeVM {
             case .pushInt(let value): stack.append(Double(value))
             case .pushDouble(let value): stack.append(value)
             case .pushBool(let value): stack.append(value ? 1 : 0)
+            case .jump, .jumpIfFalse:
+                // Control flow instructions are reserved for statement-level
+                // bytecode; expression programs never emit them yet.
+                return nil
             case .storeVar(let name):
                 guard let value = stack.last else { return nil }
                 variables[name] = value
