@@ -366,15 +366,17 @@ app.MapPost("/api/run", async (RunRequest request) =>
             Path.Combine(directory, "UserProgram.runtimeconfig.json"),
             """{"runtimeOptions":{"tfm":"net9.0","framework":{"name":"Microsoft.NETCore.App","version":"9.0.0"}}}""");
 
-        var start = new ProcessStartInfo("dotnet", $"\"{dllPath}\"")
-        {
-            WorkingDirectory = directory,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
+        var useSandbox = File.Exists("/usr/bin/bwrap");
+        var start = useSandbox
+            ? new ProcessStartInfo("/usr/bin/bwrap",
+                $"--ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /opt/dotnet /opt/dotnet --bind \"{directory}\" \"{directory}\" --dev /dev --proc /proc --unshare-net --die-with-parent /opt/dotnet/dotnet \"{dllPath}\"")
+            : new ProcessStartInfo("dotnet", $"\"{dllPath}\"");
+        start.WorkingDirectory = directory;
+        start.RedirectStandardInput = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
         start.Environment.Clear();
         start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
         start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
@@ -471,7 +473,7 @@ static IEnumerable<MetadataReference> TrustedReferences()
         "System.Private.CoreLib.dll", "System.Runtime.dll", "System.Console.dll",
         "System.Collections.dll", "System.Collections.Concurrent.dll", "System.Linq.dll",
         "System.Threading.dll", "System.Threading.Tasks.dll", "System.IO.dll",
-        "System.Net.Http.dll", "System.Text.Json.dll", "System.Text.RegularExpressions.dll",
+        "System.Net.Http.dll", "System.Private.Uri.dll", "System.Text.Json.dll", "System.Text.RegularExpressions.dll",
         "System.Globalization.dll", "System.Reflection.dll", "System.Runtime.Extensions.dll",
         "System.ComponentModel.dll", "System.ObjectModel.dll", "netstandard.dll"
     };

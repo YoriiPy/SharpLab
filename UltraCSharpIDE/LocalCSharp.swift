@@ -719,6 +719,14 @@ final class LocalInterpreter {
     }
 
     fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?) -> LocalValue {
+        if name == "Console.ReadKey" {
+            if inputLines.isEmpty { return .string("") }
+            let line = inputLines[0]
+            let char = line.first.map(String.init) ?? ""
+            inputLines[0] = String(line.dropFirst())
+            if inputLines[0].isEmpty { inputLines.removeFirst() }
+            return .string(char)
+        }
         if name == "Console.ReadLine" {
             if inputLines.isEmpty { return .string("") }
             return .string(inputLines.removeFirst())
@@ -734,6 +742,7 @@ final class LocalInterpreter {
             case "Round": return .double((values.first ?? 0).rounded())
             case "Floor": return .double(floor(values.first ?? 0))
             case "Ceiling": return .double(ceil(values.first ?? 0))
+            case "Clamp": return .double(min(max(values.first ?? 0, values.dropFirst().first ?? 0), values.dropFirst(2).first ?? 0))
             default: return .null
             }
         }
@@ -1461,7 +1470,9 @@ private struct ExpressionParser {
                 }
             }
             var result: LocalValue = .null
-            if name == "DateTime.Now" || name == "DateTime.Today" || name == "DateTime.UtcNow" {
+            if name == "Environment.NewLine" {
+                result = .string("\n")
+            } else if name == "DateTime.Now" || name == "DateTime.Today" || name == "DateTime.UtcNow" {
                 let formatter = DateFormatter()
                 formatter.dateFormat = name == "DateTime.Today" ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss"
                 result = .string(formatter.string(from: Date()))
