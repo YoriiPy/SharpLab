@@ -79,6 +79,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var status = "Не проверено"
     @State private var pairCode = ""
+    @State private var selfTestResults: [(name: String, passed: Bool, output: String)] = []
 
     var body: some View {
         NavigationStack {
@@ -102,6 +103,20 @@ struct SettingsView: View {
                     Text("Без интернета SharpLab автоматически использует локальные подсказки, анализ, навигацию и локальный запуск поддерживаемого C#.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                Section("Локальные тесты") {
+                    Button("Запустить тесты интерпретатора") {
+                        selfTestResults = LocalCSharp.selfTests()
+                    }
+                    ForEach(Array(selfTestResults.enumerated()), id: \.offset) { _, result in
+                        HStack {
+                            Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundStyle(result.passed ? .green : .red)
+                            Text(result.name)
+                            Spacer()
+                            Text(result.output).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Section("Локальная документация") {
                     ForEach(LocalCSharp.documentation, id: \.title) { item in

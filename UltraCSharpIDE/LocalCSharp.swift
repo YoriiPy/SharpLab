@@ -259,6 +259,24 @@ enum LocalCSharp {
         return result
     }
 
+    static func selfTests() -> [(name: String, passed: Bool, output: String)] {
+        let cases: [(String, String, String)] = [
+            ("Арифметика", "using System; class P{static void Main(){Console.WriteLine(2+3*4);}}", "14"),
+            ("Массив и foreach", "using System; class P{static void Main(){var a=new int[]{1,2,3}; int s=0; foreach(var x in a){s+=x;} Console.WriteLine(s);}}", "6"),
+            ("List и LINQ", "using System; using System.Collections.Generic; class P{static void Main(){var a=new List<int>{1,2,3,4}; Console.WriteLine(a.Where(x=>x%2==0).Sum());}}", "6"),
+            ("Dictionary", "using System; using System.Collections.Generic; class P{static void Main(){var d=new Dictionary<string,int>(); d[\"hp\"]=100; Console.WriteLine(d[\"hp\"]);}}", "100"),
+            ("Класс и наследование", "using System; class A{public int Hp{get;set;} public void Heal(){Hp+=10;}} class B:A{} class P{static void Main(){var b=new B{Hp=50}; b.Heal(); Console.WriteLine(b.Hp);}}", "60"),
+            ("Switch и ternary", "using System; class P{static void Main(){int x=2; switch(x){case 2: Console.WriteLine(x>1?\"да\":\"нет\"); break; default: Console.WriteLine(\"нет\"); break;}}}", "да"),
+            ("Try/catch", "using System; class P{static void Main(){try{throw new Exception(\"boom\");}catch{Console.WriteLine(\"поймал\");}}}", "поймал"),
+            ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
+        ]
+        return cases.map { name, code, expected in
+            let result = run(files: [SourcePayload(path: "Program.cs", text: code)], stdin: "")
+            let output = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (name, output == expected, output)
+        }
+    }
+
     static func run(files: [SourcePayload], stdin: String) -> RunResult {
         let started = Date()
         let interpreter = LocalInterpreter(files: files, stdin: stdin)
@@ -1101,7 +1119,37 @@ private struct ExpressionParser {
     }
 
     mutating func parseExpression() -> LocalValue {
-        let condition = parseOr()
+        var condition = parseOr()
+        while position < chars.count && chars[position] == "." {
+            position += 1
+            let member = parseName()
+            var arguments: [LocalValue] = []
+            if match("(") { arguments = parseArguments() }
+            switch condition {
+            case .array(let values):
+                switch member {
+                case "Sum": condition = .double(values.reduce(0) { $0 + $1.number })
+                case "Count", "Length": condition = .int(values.count)
+                case "First": condition = values.first ?? .null
+                case "Average": condition = .double(values.isEmpty ? 0 : values.reduce(0) { $0 + $1.number } / Double(values.count))
+                case "Min": condition = .double(values.map { $0.number }.min() ?? 0)
+                case "Max": condition = .double(values.map { $0.number }.max() ?? 0)
+                case "Contains": condition = .bool(values.contains { $0.text == arguments.first?.text })
+                default: break
+                }
+            case .string(let text):
+                switch member {
+                case "Length": condition = .int(text.count)
+                case "ToUpper": condition = .string(text.uppercased())
+                case "ToLower": condition = .string(text.lowercased())
+                case "Trim": condition = .string(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                case "Contains": condition = .bool(text.contains(arguments.first?.text ?? ""))
+                default: break
+                }
+            default:
+                break
+            }
+        }
         if match("??") {
             let fallback = parseExpression()
             if case .null = condition { return fallback }
