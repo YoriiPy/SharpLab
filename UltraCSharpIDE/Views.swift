@@ -188,9 +188,9 @@ struct SettingsView: View {
                         },
                         set: { store.settings.keyboardScale = [0.78, 0.92, 1.12][$0] }
                     )) {
-                        Text("Компакт").tag(0)
-                        Text("Обычная").tag(1)
-                        Text("Крупная").tag(2)
+                        Text("196 / 120").tag(0)
+                        Text("236 / 150").tag(1)
+                        Text("276 / 174").tag(2)
                     }
                     .pickerStyle(.segmented)
                     HStack {
@@ -239,7 +239,7 @@ struct SettingsView: View {
                         onInsert: { keyboardPreviewText += $0 },
                         onDelete: { if !keyboardPreviewText.isEmpty { keyboardPreviewText.removeLast() } }
                     )
-                    .frame(height: 190)
+                    .frame(height: store.settings.keyboardHeightScale < 0.85 ? 196 : (store.settings.keyboardHeightScale > 1.02 ? 276 : 236))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 Section("Режим работы") {

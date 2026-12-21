@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 8.4.0
+- Keyboard height presets are exact: portrait 196/236/276 pt and landscape 120/150/174 pt, with row height derived from the target.
+
 ## 8.3.0
 - NWPathMonitor gates server analysis and unsupported-code server runs when the network path is unsatisfied, without showing a mode indicator in the editor.
 - Failed server analysis backs off exponentially up to 60 seconds; local diagnostics and completions keep working.

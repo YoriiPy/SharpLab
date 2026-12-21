@@ -721,8 +721,18 @@ final class SharpKeyboardView: UIView {
     private let stack = UIStackView()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-    private var rowHeight: CGFloat { CGFloat((landscape ? 26.0 : 38.0) * scale) }
-    private var stripHeight: CGFloat { CGFloat((landscape ? 24.0 : 30.0) * scale) }
+    private var targetHeight: CGFloat {
+        if landscape {
+            if scale < 0.85 { return 120 }
+            if scale > 1.02 { return 174 }
+            return 150
+        }
+        if scale < 0.85 { return 196 }
+        if scale > 1.02 { return 276 }
+        return 236
+    }
+    private var stripHeight: CGFloat { landscape ? 24 : 30 }
+    private var rowHeight: CGFloat { max(22, (targetHeight - 37 - stripHeight) / 4) }
 
     init(theme: IDETheme, scale: Double, radius: Double, intensity: Double, animations: Bool, landscape: Bool,
          onInsert: @escaping (String) -> Void, onDelete: @escaping () -> Void, onDeleteWord: @escaping () -> Void,
@@ -739,8 +749,8 @@ final class SharpKeyboardView: UIView {
         self.onMove = onMove
         self.onHide = onHide
         self.onRun = onRun
-        let height = CGFloat((landscape ? 24.0 : 30.0) * scale) + CGFloat((landscape ? 26.0 : 38.0) * scale) * 4 + 37
-        super.init(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: height))
+        super.init(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 236))
+        frame.size.height = targetHeight
         autoresizingMask = [.flexibleWidth]
         backgroundColor = theme.panel.mixed(with: theme.bg, amount: 0.35).ui
         layer.shadowColor = UIColor.black.cgColor
@@ -765,7 +775,7 @@ final class SharpKeyboardView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: stripHeight + rowHeight * 4 + 37)
+        CGSize(width: UIView.noIntrinsicMetric, height: targetHeight)
     }
 
     private func color(_ kind: Kind) -> UIColor {
