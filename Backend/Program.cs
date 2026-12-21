@@ -297,6 +297,30 @@ app.MapPost("/api/rename", async (RenameRequest request) =>
     return Results.Ok(result);
 });
 
+
+app.MapPost("/api/codefix", (DiagnosticsRequest request) =>
+{
+    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
+    var compilation = BuildCompilation(request.Files);
+    var diagnostics = ReadDiagnostics(compilation);
+    var actions = new List<object>();
+    foreach (var diagnostic in diagnostics.Take(20))
+    {
+        var title = diagnostic.Code switch
+        {
+            "CS1002" => "Вставить точку с запятой",
+            "CS1513" => "Добавить закрывающую скобку",
+            "CS0246" => "Добавить недостающий using или создать тип",
+            "CS0103" => "Исправить имя или создать переменную",
+            "CS1061" => "Исправить имя члена типа",
+            _ => null
+        };
+        if (title is not null)
+            actions.Add(new { title, code = diagnostic.Code, path = diagnostic.Path, line = diagnostic.Line, column = diagnostic.Column });
+    }
+    return Results.Ok(actions);
+});
+
 app.MapPost("/api/run", async (RunRequest request) =>
 {
     if (!ValidFiles(request.Files) || (request.Stdin?.Length ?? 0) > 64 * 1024)

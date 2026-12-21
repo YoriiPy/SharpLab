@@ -234,6 +234,31 @@ enum LocalCSharp {
         return result
     }
 
+    static func quickFix(text: String) -> String {
+        var result = text
+        if (result.contains("List<") || result.contains("Dictionary<")) && !result.contains("using System.Collections.Generic") {
+            result = "using System.Collections.Generic;\n" + result
+        }
+        if result.contains("Console.") && !result.contains("using System;") && !result.contains("using System\n") {
+            result = "using System;\n" + result
+        }
+        var lines = result.components(separatedBy: "\n").map { raw -> String in
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if (line.hasPrefix("Console.") || line.contains(" = ")) && !line.hasSuffix(";") && !line.hasSuffix("{") && !line.hasSuffix("}") && !line.isEmpty {
+                return raw + ";"
+            }
+            return raw
+        }
+        result = lines.joined(separator: "\n")
+        let stripped = stripStringsAndComments(result)
+        let open = stripped.filter { $0 == "{" }.count
+        let close = stripped.filter { $0 == "}" }.count
+        if open > close {
+            result += "\n" + String(repeating: "}\n", count: open - close)
+        }
+        return result
+    }
+
     static func run(files: [SourcePayload], stdin: String) -> RunResult {
         let started = Date()
         let interpreter = LocalInterpreter(files: files, stdin: stdin)

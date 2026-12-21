@@ -535,6 +535,13 @@ struct WorkspaceView: View {
                         }
                     }
                 }
+                Section("Структура проекта") {
+                    ForEach(Array(Set(LocalCSharp.symbols(files: sourcePayloads()))).sorted(), id: \.self) { symbol in
+                        Button(symbol) {
+                            searchText = symbol
+                        }
+                    }
+                }
                 Section("Поиск по проекту") {
                     ForEach(Array(LocalCSharp.search(files: sourcePayloads(), query: searchText).enumerated()), id: \.offset) { _, result in
                         Button {
@@ -550,6 +557,11 @@ struct WorkspaceView: View {
                     }
                 }
                 Section("Локальный рефакторинг") {
+                    Button("Исправить локально: ;, скобки, using") {
+                        command = .replaceAll(LocalCSharp.quickFix(text: text))
+                        showSearch = false
+                        status = "Локальные исправления применены"
+                    }
                     Button("Quick Info о символе") {
                         quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: cursor)
                         showSearch = false
