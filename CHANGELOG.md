@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.0.1
+- Fix current-line highlight theme reference (CI error in 5.0.0).
+
 ## 5.0.0
 - Landscape IDE: one-line compact top bar, deduped breadcrumbs, thin error chip, focus mode with floating Run/Console, split code+console panel, smaller IntelliSense.
 - Custom colorful C# keyboard replacing system keyboard: symbol strip, EN/RU/123, shift, Tab, snippets, space-swipe cursor, long-press symbols and delete-word, arrows, hide, Run, Enter; press animation and haptics.

@@ -563,7 +563,7 @@ struct CodeEditor: UIViewRepresentable {
             let cursorLocation = min(selected.location, ns.length)
             let lineRange = ns.lineRange(for: NSRange(location: cursorLocation, length: 0))
             attributed.addAttribute(.backgroundColor,
-                value: dark ? UIColor.white.withAlphaComponent(0.06) : UIColor.black.withAlphaComponent(0.05),
+                value: theme.dark ? UIColor.white.withAlphaComponent(0.06) : UIColor.black.withAlphaComponent(0.05),
                 range: lineRange)
             // Matching bracket highlight
             if cursorLocation > 0 {
