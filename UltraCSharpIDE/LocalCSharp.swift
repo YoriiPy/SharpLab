@@ -894,6 +894,9 @@ final class LocalInterpreter {
         if name == "Convert.ToDouble" || name == "double.Parse" {
             return .double(arguments.first?.number ?? 0)
         }
+        if name == "Convert.ToBoolean" {
+            return .bool(arguments.first?.truthy ?? false)
+        }
         if name == "Convert.ToString" {
             return .string(arguments.first?.text ?? "")
         }

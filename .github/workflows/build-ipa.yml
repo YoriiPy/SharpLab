@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.7.6
-          name: SharpLab 2.7.6
-          body: "SharpLab latest — toolbar accessibility labels."
+          tag_name: v2.7.7
+          name: SharpLab 2.7.7
+          body: "SharpLab latest — Convert.ToBoolean local."
           files: SharpLab.ipa
