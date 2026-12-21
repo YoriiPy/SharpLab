@@ -1,0 +1,180 @@
+import Foundation
+
+@MainActor
+final class ProjectStore: ObservableObject {
+    @Published var projects: [IDEProject] = []
+    @Published var settings = IDESettings() {
+        didSet { saveSettings() }
+    }
+
+    private let fm = FileManager.default
+    private var root: URL {
+        fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Projects", isDirectory: true)
+    }
+    private var metadataURL: URL { root.appendingPathComponent("projects.json") }
+    private var settingsURL: URL { root.appendingPathComponent("settings.json") }
+
+    init() {
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        load()
+        if projects.isEmpty {
+            _ = createProject(name: "HelloCSharp")
+        }
+    }
+
+    func projectURL(_ project: IDEProject) -> URL {
+        root.appendingPathComponent(project.id.uuidString, isDirectory: true)
+    }
+
+    @discardableResult
+    func createProject(name: String) -> IDEProject {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let project = IDEProject(name: clean.isEmpty ? "Новый проект" : clean)
+        let url = projectURL(project)
+        try? fm.createDirectory(at: url, withIntermediateDirectories: true)
+        let program = """
+        using System;
+
+        namespace \(sanitizedNamespace(project.name))
+        {
+            static class Program
+            {
+                static void Main()
+                {
+                    Console.WriteLine("Hello, C#!");
+                }
+            }
+        }
+        """
+        try? program.write(to: url.appendingPathComponent("Program.cs"), atomically: true, encoding: .utf8)
+        let csproj = """
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <OutputType>Exe</OutputType>
+            <TargetFramework>net9.0</TargetFramework>
+            <ImplicitUsings>enable</ImplicitUsings>
+            <Nullable>enable</Nullable>
+          </PropertyGroup>
+        </Project>
+        """
+        try? csproj.write(to: url.appendingPathComponent("\(project.name).csproj"), atomically: true, encoding: .utf8)
+        projects.insert(project, at: 0)
+        saveProjects()
+        return project
+    }
+
+    private func sanitizedNamespace(_ name: String) -> String {
+        let filtered = name.filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        if filtered.isEmpty { return "MyProject" }
+        return filtered.first!.isNumber ? "Project" + filtered : filtered
+    }
+
+    func deleteProject(_ project: IDEProject) {
+        try? fm.removeItem(at: projectURL(project))
+        projects.removeAll { $0.id == project.id }
+        saveProjects()
+    }
+
+    func toggleFavorite(_ project: IDEProject) {
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
+        projects[index].favorite.toggle()
+        saveProjects()
+    }
+
+    func files(in project: IDEProject) -> [ProjectFile] {
+        let base = projectURL(project)
+        guard let enumerator = fm.enumerator(at: base, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
+        var result: [ProjectFile] = []
+        for case let url as URL in enumerator {
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
+            guard values?.isRegularFile == true else { continue }
+            let relative = url.path.replacingOccurrences(of: base.path + "/", with: "")
+            result.append(ProjectFile(relativePath: relative))
+        }
+        return result.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
+    }
+
+    func read(_ file: ProjectFile, in project: IDEProject) -> String {
+        let url = projectURL(project).appendingPathComponent(file.relativePath)
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+
+    func write(_ text: String, to file: ProjectFile, in project: IDEProject) {
+        let url = projectURL(project).appendingPathComponent(file.relativePath)
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func createFile(named name: String, in project: IDEProject) -> ProjectFile? {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !clean.contains("..") else { return nil }
+        let file = ProjectFile(relativePath: clean)
+        let url = projectURL(project).appendingPathComponent(clean)
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: url.path) {
+            let initial = clean.hasSuffix(".cs") ? "using System;\n\n" : ""
+            try? initial.write(to: url, atomically: true, encoding: .utf8)
+        }
+        touch(project)
+        return file
+    }
+
+    func deleteFile(_ file: ProjectFile, in project: IDEProject) {
+        try? fm.removeItem(at: projectURL(project).appendingPathComponent(file.relativePath))
+        touch(project)
+    }
+
+    func renameFile(_ file: ProjectFile, to newName: String, in project: IDEProject) -> ProjectFile? {
+        let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !clean.contains("..") else { return nil }
+        let source = projectURL(project).appendingPathComponent(file.relativePath)
+        let target = projectURL(project).appendingPathComponent(clean)
+        try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try fm.moveItem(at: source, to: target)
+            touch(project)
+            return ProjectFile(relativePath: clean)
+        } catch {
+            return nil
+        }
+    }
+
+    func importFile(from source: URL, into project: IDEProject) {
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let target = projectURL(project).appendingPathComponent(source.lastPathComponent)
+        try? fm.removeItem(at: target)
+        try? fm.copyItem(at: source, to: target)
+        touch(project)
+    }
+
+    private func touch(_ project: IDEProject) {
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
+        projects[index].modifiedAt = Date()
+        saveProjects()
+    }
+
+    private func load() {
+        if let data = try? Data(contentsOf: metadataURL),
+           let decoded = try? JSONDecoder().decode([IDEProject].self, from: data) {
+            projects = decoded.sorted { $0.modifiedAt > $1.modifiedAt }
+        }
+        if let data = try? Data(contentsOf: settingsURL),
+           let decoded = try? JSONDecoder().decode(IDESettings.self, from: data) {
+            settings = decoded
+        }
+    }
+
+    private func saveProjects() {
+        if let data = try? JSONEncoder().encode(projects) {
+            try? data.write(to: metadataURL, options: .atomic)
+        }
+    }
+
+    private func saveSettings() {
+        if let data = try? JSONEncoder().encode(settings) {
+            try? data.write(to: settingsURL, options: .atomic)
+        }
+    }
+}

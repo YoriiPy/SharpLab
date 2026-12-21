@@ -1,0 +1,261 @@
+import SwiftUI
+import UIKit
+
+enum EditorCommand: Equatable {
+    case insert(String)
+    case moveLeft, moveRight, moveUp, moveDown
+    case undo, redo, hideKeyboard, focus
+    case goToLine(Int)
+    case replaceAll(String)
+    case replaceRange(String, Int)
+    case insertPair(String)
+}
+
+struct CodeEditor: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var cursor: Int
+    @Binding var command: EditorCommand?
+    var fontSize: Double
+    var dark: Bool
+    var lineWrap: Bool
+    var onTextChanged: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.delegate = context.coordinator
+        view.backgroundColor = dark ? UIColor(red: 0.05, green: 0.06, blue: 0.09, alpha: 1) : .systemBackground
+        view.textColor = dark ? .white : .black
+        view.tintColor = .systemGreen
+        view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        view.autocapitalizationType = .none
+        view.autocorrectionType = .no
+        view.spellCheckingType = .no
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.keyboardType = .asciiCapable
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 80, right: 8)
+        view.inputAccessoryView = context.coordinator.makeAccessory()
+        view.text = text
+        context.coordinator.highlight(view)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.parent = self
+        if view.text != text {
+            let selected = view.selectedRange
+            view.text = text
+            view.selectedRange = NSRange(location: min(selected.location, (text as NSString).length), length: 0)
+            context.coordinator.highlight(view)
+        }
+        view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        view.backgroundColor = dark ? UIColor(red: 0.05, green: 0.06, blue: 0.09, alpha: 1) : .systemBackground
+        view.textContainer.lineBreakMode = lineWrap ? .byWordWrapping : .byClipping
+        view.textContainer.widthTracksTextView = lineWrap
+        if let command {
+            DispatchQueue.main.async {
+                context.coordinator.execute(command, in: view)
+                self.command = nil
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: CodeEditor
+        private var highlightWork: DispatchWorkItem?
+        init(_ parent: CodeEditor) { self.parent = parent }
+
+        private func scheduleHighlight(_ view: UITextView) {
+            highlightWork?.cancel()
+            let work = DispatchWorkItem { [weak self, weak view] in
+                guard let self, let view else { return }
+                self.highlight(view)
+            }
+            highlightWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: work)
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            parent.text = textView.text
+            parent.cursor = textView.selectedRange.location
+            scheduleHighlight(textView)
+            parent.onTextChanged()
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            parent.cursor = textView.selectedRange.location
+        }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            let pairs: [String: String] = ["{": "}", "(": ")", "[": "]", "\"": "\""]
+            if let closing = pairs[text] {
+                textView.insertText(text + closing)
+                if let selected = textView.selectedTextRange,
+                   let position = textView.position(from: selected.start, offset: -1) {
+                    textView.selectedTextRange = textView.textRange(from: position, to: position)
+                }
+                return false
+            }
+            if text == "\n" {
+                let ns = textView.text as NSString
+                let before = ns.substring(to: range.location)
+                let lastLine = before.components(separatedBy: "\n").last ?? ""
+                let indent = String(lastLine.prefix { $0 == " " || $0 == "\t" })
+                let extra = lastLine.trimmingCharacters(in: .whitespaces).hasSuffix("{") ? "    " : ""
+                textView.insertText("\n" + indent + extra)
+                return false
+            }
+            return true
+        }
+
+        func execute(_ command: EditorCommand, in view: UITextView) {
+            switch command {
+            case .insert(let value):
+                view.insertText(value)
+            case .moveLeft:
+                move(view, offset: -1)
+            case .moveRight:
+                move(view, offset: 1)
+            case .moveUp:
+                moveLine(view, direction: -1)
+            case .moveDown:
+                moveLine(view, direction: 1)
+            case .undo:
+                view.undoManager?.undo()
+            case .redo:
+                view.undoManager?.redo()
+            case .hideKeyboard:
+                view.resignFirstResponder()
+            case .focus:
+                view.becomeFirstResponder()
+            case .goToLine(let line):
+                let lines = view.text.components(separatedBy: "\n")
+                let target = max(1, min(line, lines.count))
+                let offset = lines.prefix(target - 1).reduce(0) { $0 + ($1 as NSString).length + 1 }
+                view.selectedRange = NSRange(location: offset, length: 0)
+                view.scrollRangeToVisible(view.selectedRange)
+                view.becomeFirstResponder()
+            case .replaceAll(let value):
+                view.text = value
+                parent.text = value
+                highlight(view)
+                parent.onTextChanged()
+            case .replaceRange(let value, let newCursor):
+                view.text = value
+                parent.text = value
+                view.selectedRange = NSRange(location: max(0, min(newCursor, (value as NSString).length)), length: 0)
+                highlight(view)
+                parent.onTextChanged()
+            case .insertPair(let value):
+                view.insertText(value)
+                move(view, offset: -1)
+            }
+            parent.cursor = view.selectedRange.location
+        }
+
+        private func move(_ view: UITextView, offset: Int) {
+            let length = (view.text as NSString).length
+            let location = max(0, min(length, view.selectedRange.location + offset))
+            view.selectedRange = NSRange(location: location, length: 0)
+        }
+
+        private func moveLine(_ view: UITextView, direction: Int) {
+            let ns = view.text as NSString
+            let cursor = view.selectedRange.location
+            let before = ns.substring(to: cursor)
+            let lineIndex = before.components(separatedBy: "\n").count - 1
+            let column = (before.components(separatedBy: "\n").last as NSString?)?.length ?? 0
+            let lines = view.text.components(separatedBy: "\n")
+            let target = max(0, min(lines.count - 1, lineIndex + direction))
+            let start = lines.prefix(target).reduce(0) { $0 + ($1 as NSString).length + 1 }
+            let location = start + min(column, (lines[target] as NSString).length)
+            view.selectedRange = NSRange(location: location, length: 0)
+            view.scrollRangeToVisible(view.selectedRange)
+        }
+
+        func makeAccessory() -> UIView {
+            let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 48))
+            scroll.backgroundColor = UIColor.secondarySystemBackground
+            scroll.showsHorizontalScrollIndicator = false
+            let stack = UIStackView()
+            stack.axis = .horizontal
+            stack.spacing = 6
+            stack.alignment = .center
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            scroll.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8),
+                stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8),
+                stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 6),
+                stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -6),
+                stack.heightAnchor.constraint(equalToConstant: 36)
+            ])
+            let keys = ["Tab", "{ }", "( )", "[ ]", "< >", ";", ":", ".", ",", "=", "=>", "==", "!=", "&&", "||", "!", "+", "-", "*", "/", "_", "\"", "'", "←", "→", "↑", "↓", "↩", "⌨︎↓"]
+            for key in keys {
+                let button = UIButton(type: .system)
+                button.setTitle(key, for: .normal)
+                button.titleLabel?.font = UIFont.monospacedSystemFont(ofSize: 15, weight: .semibold)
+                button.backgroundColor = UIColor.tertiarySystemBackground
+                button.layer.cornerRadius = 8
+                button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+                button.accessibilityIdentifier = key
+                button.addTarget(self, action: #selector(accessoryTapped(_:)), for: .touchUpInside)
+                stack.addArrangedSubview(button)
+            }
+            return scroll
+        }
+
+        @objc private func accessoryTapped(_ sender: UIButton) {
+            guard let key = sender.accessibilityIdentifier else { return }
+            switch key {
+            case "Tab": parent.command = .insert("    ")
+            case "{ }": parent.command = .insertPair("{}")
+            case "( )": parent.command = .insertPair("()")
+            case "[ ]": parent.command = .insertPair("[]")
+            case "< >": parent.command = .insertPair("<>")
+            case "←": parent.command = .moveLeft
+            case "→": parent.command = .moveRight
+            case "↑": parent.command = .moveUp
+            case "↓": parent.command = .moveDown
+            case "↩": parent.command = .insert("\n")
+            case "⌨︎↓": parent.command = .hideKeyboard
+            default: parent.command = .insert(key)
+            }
+        }
+
+        func highlight(_ view: UITextView) {
+            let selected = view.selectedRange
+            let base = parent.dark ? UIColor.white : UIColor.black
+            let attributed = NSMutableAttributedString(
+                string: view.text,
+                attributes: [
+                    .font: UIFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .regular),
+                    .foregroundColor: base
+                ]
+            )
+            let rules: [(String, UIColor)] = [
+                (#"\b(using|namespace|class|struct|interface|enum|static|void|public|private|protected|internal|return|if|else|for|foreach|while|new|var|async|await|try|catch|throw|switch|case|break|continue|true|false|null|this|base)\b"#, .systemPurple),
+                (#"\b(int|string|bool|double|float|long|char|byte|decimal|object|dynamic)\b"#, .systemTeal),
+                (#"\"([^\"\\]|\\.)*\""#, .systemOrange),
+                (#"//.*$"#, .systemGray),
+                (#"\b\d+(\.\d+)?\b"#, .systemYellow)
+            ]
+            let ns = view.text as NSString
+            if ns.length > 120_000 {
+                view.attributedText = attributed
+                view.selectedRange = selected
+                return
+            }
+            for (pattern, color) in rules {
+                guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else { continue }
+                for match in regex.matches(in: view.text, range: NSRange(location: 0, length: ns.length)) {
+                    attributed.addAttribute(.foregroundColor, value: color, range: match.range)
+                }
+            }
+            view.attributedText = attributed
+            view.selectedRange = selected
+        }
+    }
+}

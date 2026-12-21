@@ -1,0 +1,387 @@
+using System.Diagnostics;
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Completion;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.FindSymbols;
+using Microsoft.CodeAnalysis.Host.Mef;
+using Microsoft.CodeAnalysis.Text;
+
+var completionHost = MefHostServices.Create(
+    MefHostServices.DefaultAssemblies.Concat(new[]
+    {
+        typeof(CSharpCompilation).Assembly,
+        typeof(CompletionService).Assembly,
+        typeof(Workspace).Assembly,
+        typeof(SymbolFinder).Assembly,
+        Assembly.Load("Microsoft.CodeAnalysis.CSharp.Features")
+    }));
+var cachedReferences = TrustedReferences().ToArray();
+
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("IDE_URLS") ?? "http://0.0.0.0:5187");
+var app = builder.Build();
+
+var token = Environment.GetEnvironmentVariable("IDE_TOKEN") ?? "";
+var pairings = new ConcurrentDictionary<string, Pairing>();
+var issuedTokens = new ConcurrentDictionary<string, byte>();
+var stateDirectory = Environment.GetEnvironmentVariable("STATE_DIRECTORY") ?? "/tmp/ultra-csharp-ide";
+Directory.CreateDirectory(stateDirectory);
+var issuedTokensPath = Path.Combine(stateDirectory, "issued-tokens.txt");
+if (File.Exists(issuedTokensPath))
+{
+    foreach (var line in File.ReadAllLines(issuedTokensPath))
+        if (!string.IsNullOrWhiteSpace(line)) issuedTokens[line.Trim()] = 0;
+}
+app.Use(async (context, next) =>
+{
+    if (!string.IsNullOrEmpty(token)
+        && context.Request.Path != "/health"
+        && !context.Request.Path.StartsWithSegments("/api/pair"))
+    {
+        var auth = context.Request.Headers.Authorization.ToString();
+        var presented = auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..] : "";
+        if (!string.Equals(presented, token, StringComparison.Ordinal) && !issuedTokens.ContainsKey(presented))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsync("Unauthorized");
+            return;
+        }
+    }
+    await next();
+});
+
+app.MapGet("/health", () => Results.Ok(new { ok = true, service = "Ultra C# Roslyn" }));
+
+
+app.MapPost("/api/pair/start", () =>
+{
+    var id = Guid.NewGuid().ToString("N");
+    var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+    pairings[id] = new Pairing(code, false, null, DateTimeOffset.UtcNow.AddMinutes(10));
+    return Results.Ok(new PairStartDto(id, code));
+});
+
+app.MapGet("/api/pair/status/{id}", (string id) =>
+{
+    if (!pairings.TryGetValue(id, out var pairing) || pairing.ExpiresAt < DateTimeOffset.UtcNow)
+        return Results.NotFound();
+    return Results.Ok(new PairStatusDto(pairing.Approved, pairing.Approved ? pairing.Token : null));
+});
+
+app.MapPost("/api/pair/approve", (PairApproveRequest request, HttpContext context) =>
+{
+    var auth = context.Request.Headers.Authorization.ToString();
+    if (!string.Equals(auth, $"Bearer {token}", StringComparison.Ordinal))
+        return Results.Unauthorized();
+    var entry = pairings.FirstOrDefault(x => x.Value.Code == request.Code && x.Value.ExpiresAt >= DateTimeOffset.UtcNow);
+    if (entry.Key is null) return Results.NotFound();
+    var issued = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+    issuedTokens[issued] = 0;
+    File.AppendAllText(issuedTokensPath, issued + Environment.NewLine);
+    pairings[entry.Key] = entry.Value with { Approved = true, Token = issued };
+    return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/diagnostics", (DiagnosticsRequest request) =>
+{
+    var compilation = BuildCompilation(request.Files);
+    return Results.Ok(ReadDiagnostics(compilation));
+});
+
+app.MapPost("/api/complete", async (CompletionRequest request) => Results.Ok(await GetCompletions(request)));
+
+app.MapPost("/api/analyze", async (CompletionRequest request) =>
+{
+    var diagnostics = ReadDiagnostics(BuildCompilation(request.Files));
+    var completions = await GetCompletions(request);
+    return Results.Ok(new AnalyzeDto(diagnostics, completions));
+});
+
+async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
+{
+    using var workspace = new AdhocWorkspace(completionHost);
+    var projectId = ProjectId.CreateNewId();
+    var solution = workspace.CurrentSolution
+        .AddProject(projectId, "UserProject", "UserProject", LanguageNames.CSharp)
+        .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.ConsoleApplication))
+        .WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview));
+
+    foreach (var reference in cachedReferences)
+        solution = solution.AddMetadataReference(projectId, reference);
+
+    DocumentId? targetId = null;
+    foreach (var file in request.Files)
+    {
+        var documentId = DocumentId.CreateNewId(projectId);
+        solution = solution.AddDocument(documentId, file.Path, SourceText.From(file.Text, Encoding.UTF8), filePath: file.Path);
+        if (file.Path == request.Path)
+            targetId = documentId;
+    }
+
+    if (targetId is null)
+        return Array.Empty<CompletionDto>();
+
+    var document = solution.GetDocument(targetId)!;
+    var text = await document.GetTextAsync();
+    var position = Math.Clamp(request.Position, 0, text.Length);
+    var service = CompletionService.GetService(document);
+    if (service is null)
+        return Array.Empty<CompletionDto>();
+
+    var completions = await service.GetCompletionsAsync(document, position);
+    if (completions is null)
+        return Array.Empty<CompletionDto>();
+
+    var result = new List<CompletionDto>();
+    foreach (var item in completions.ItemsList.Take(80))
+    {
+        var description = await service.GetDescriptionAsync(document, item);
+        var detail = description?.Text;
+        if (!string.IsNullOrWhiteSpace(detail) && detail.Length > 180)
+            detail = detail[..180] + "…";
+        result.Add(new CompletionDto(
+            item.DisplayText,
+            item.DisplayText,
+            detail,
+            item.Tags.FirstOrDefault()));
+    }
+
+    return result
+        .GroupBy(x => x.DisplayText)
+        .Select(x => x.First())
+        .Take(50)
+        .ToArray();
+}
+
+
+app.MapPost("/api/definition", async (CompletionRequest request) =>
+{
+    var document = CreateDocument(request);
+    if (document is null) return Results.Ok(Array.Empty<LocationDto>());
+    var rootNode = await document.GetSyntaxRootAsync();
+    var model = await document.GetSemanticModelAsync();
+    if (rootNode is null || model is null) return Results.Ok(Array.Empty<LocationDto>());
+    var position = Math.Clamp(request.Position, 0, rootNode.FullSpan.Length);
+    var node = rootNode.FindToken(Math.Max(0, position - 1)).Parent;
+    var symbol = node is null ? null : model.GetSymbolInfo(node).Symbol ?? model.GetDeclaredSymbol(node);
+    if (symbol is null) return Results.Ok(Array.Empty<LocationDto>());
+    return Results.Ok(symbol.Locations.Where(x => x.IsInSource).Select(ToLocation).ToArray());
+});
+
+app.MapPost("/api/references", async (CompletionRequest request) =>
+{
+    var document = CreateDocument(request);
+    if (document is null) return Results.Ok(Array.Empty<LocationDto>());
+    var rootNode = await document.GetSyntaxRootAsync();
+    var model = await document.GetSemanticModelAsync();
+    if (rootNode is null || model is null) return Results.Ok(Array.Empty<LocationDto>());
+    var position = Math.Clamp(request.Position, 0, rootNode.FullSpan.Length);
+    var node = rootNode.FindToken(Math.Max(0, position - 1)).Parent;
+    var symbol = node is null ? null : model.GetSymbolInfo(node).Symbol ?? model.GetDeclaredSymbol(node);
+    if (symbol is null) return Results.Ok(Array.Empty<LocationDto>());
+    var locations = new List<LocationDto>();
+    foreach (var doc in document.Project.Documents)
+    {
+        var docRoot = await doc.GetSyntaxRootAsync();
+        var docModel = await doc.GetSemanticModelAsync();
+        if (docRoot is null || docModel is null) continue;
+        foreach (var candidateNode in docRoot.DescendantNodes())
+        {
+            var candidate = docModel.GetSymbolInfo(candidateNode).Symbol ?? docModel.GetDeclaredSymbol(candidateNode);
+            if (candidate is not null && SymbolEqualityComparer.Default.Equals(candidate, symbol))
+                locations.Add(ToLocation(candidateNode.GetLocation()));
+            if (locations.Count >= 200) break;
+        }
+    }
+    return Results.Ok(locations.Distinct().ToArray());
+});
+
+Document? CreateDocument(CompletionRequest request)
+{
+    var workspace = new AdhocWorkspace(completionHost);
+    var projectId = ProjectId.CreateNewId();
+    var solution = workspace.CurrentSolution
+        .AddProject(projectId, "UserProject", "UserProject", LanguageNames.CSharp)
+        .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.ConsoleApplication))
+        .WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview));
+    foreach (var reference in cachedReferences)
+        solution = solution.AddMetadataReference(projectId, reference);
+    DocumentId? targetId = null;
+    foreach (var file in request.Files)
+    {
+        var documentId = DocumentId.CreateNewId(projectId);
+        solution = solution.AddDocument(documentId, file.Path, SourceText.From(file.Text, Encoding.UTF8), filePath: file.Path);
+        if (file.Path == request.Path) targetId = documentId;
+    }
+    return targetId is null ? null : solution.GetDocument(targetId);
+}
+
+static LocationDto ToLocation(Location location)
+{
+    var span = location.GetLineSpan();
+    return new LocationDto(
+        string.IsNullOrWhiteSpace(span.Path) ? "Program.cs" : span.Path,
+        span.StartLinePosition.Line + 1,
+        span.StartLinePosition.Character + 1);
+}
+
+app.MapPost("/api/run", async (RunRequest request) =>
+{
+    var stopwatch = Stopwatch.StartNew();
+    var compilation = BuildCompilation(request.Files);
+    var diagnostics = ReadDiagnostics(compilation);
+    if (diagnostics.Any(x => x.Severity == "Error"))
+    {
+        return Results.Ok(new RunDto("", "Компиляция не удалась.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+    }
+
+    var directory = Path.Combine(Path.GetTempPath(), "ultra-csharp-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var dllPath = Path.Combine(directory, "UserProgram.dll");
+        await using (var stream = File.Create(dllPath))
+        {
+            var emit = compilation.Emit(stream);
+            if (!emit.Success)
+            {
+                return Results.Ok(new RunDto("", "Ошибка записи сборки.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+            }
+        }
+
+        await File.WriteAllTextAsync(
+            Path.Combine(directory, "UserProgram.runtimeconfig.json"),
+            """{"runtimeOptions":{"tfm":"net9.0","framework":{"name":"Microsoft.NETCore.App","version":"9.0.0"}}}""");
+
+        var start = new ProcessStartInfo("dotnet", $"\"{dllPath}\"")
+        {
+            WorkingDirectory = directory,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        start.Environment.Clear();
+        start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
+        start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        start.Environment["HOME"] = directory;
+
+        using var process = Process.Start(start)!;
+        await process.StandardInput.WriteAsync(request.Stdin ?? "");
+        process.StandardInput.Close();
+
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            return Results.Ok(new RunDto(await stdoutTask, "Превышен лимит выполнения 8 секунд.", 124, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+        }
+
+        var stdout = Limit(await stdoutTask);
+        var stderr = Limit(await stderrTask);
+        return Results.Ok(new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+    }
+    finally
+    {
+        try { Directory.Delete(directory, recursive: true); } catch { }
+    }
+});
+
+_ = Task.Run(async () =>
+{
+    try
+    {
+        var warmup = new CompletionRequest(
+            new List<SourceFile> { new("Program.cs", "using System; class P{static void Main(){Console.}}") },
+            "Program.cs",
+            49);
+        await GetCompletions(warmup);
+        _ = ReadDiagnostics(BuildCompilation(warmup.Files));
+    }
+    catch { }
+});
+
+app.Run();
+
+CSharpCompilation BuildCompilation(IReadOnlyList<SourceFile> files)
+{
+    var trees = files.Select(file =>
+        CSharpSyntaxTree.ParseText(
+            SourceText.From(file.Text, Encoding.UTF8),
+            new CSharpParseOptions(LanguageVersion.Preview),
+            path: file.Path));
+
+    return CSharpCompilation.Create(
+        "UserProgram",
+        trees,
+        cachedReferences,
+        new CSharpCompilationOptions(
+            OutputKind.ConsoleApplication,
+            optimizationLevel: OptimizationLevel.Release,
+            nullableContextOptions: NullableContextOptions.Enable));
+}
+
+static IEnumerable<MetadataReference> TrustedReferences()
+{
+    var trusted = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "";
+    var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "System.Private.CoreLib.dll", "System.Runtime.dll", "System.Console.dll",
+        "System.Collections.dll", "System.Collections.Concurrent.dll", "System.Linq.dll",
+        "System.Threading.dll", "System.Threading.Tasks.dll", "System.IO.dll",
+        "System.Net.Http.dll", "System.Text.Json.dll", "System.Text.RegularExpressions.dll",
+        "System.Globalization.dll", "System.Reflection.dll", "System.Runtime.Extensions.dll",
+        "System.ComponentModel.dll", "System.ObjectModel.dll", "netstandard.dll"
+    };
+    foreach (var path in trusted.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+    {
+        if (File.Exists(path) && allowed.Contains(Path.GetFileName(path)))
+            yield return MetadataReference.CreateFromFile(path);
+    }
+}
+
+static DiagnosticDto[] ReadDiagnostics(CSharpCompilation compilation)
+{
+    return compilation.GetDiagnostics()
+        .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+        .Take(200)
+        .Select(d =>
+        {
+            var span = d.Location.GetLineSpan();
+            return new DiagnosticDto(
+                string.IsNullOrWhiteSpace(span.Path) ? "Program.cs" : span.Path,
+                span.StartLinePosition.Line + 1,
+                span.StartLinePosition.Character + 1,
+                d.Severity.ToString(),
+                d.GetMessage(),
+                d.Id);
+        })
+        .ToArray();
+}
+
+static string Limit(string value) => value.Length <= 100_000 ? value : value[..100_000] + "\n[вывод обрезан]";
+
+public sealed record Pairing(string Code, bool Approved, string? Token, DateTimeOffset ExpiresAt);
+public sealed record PairStartDto(string Id, string Code);
+public sealed record PairStatusDto(bool Approved, string? Token);
+public sealed record PairApproveRequest(string Code);
+public sealed record SourceFile(string Path, string Text);
+public sealed record DiagnosticsRequest(List<SourceFile> Files);
+public sealed record CompletionRequest(List<SourceFile> Files, string Path, int Position);
+public sealed record RunRequest(List<SourceFile> Files, string? Stdin);
+public sealed record CompletionDto(string DisplayText, string InsertText, string? Detail, string? Kind);
+public sealed record DiagnosticDto(string Path, int Line, int Column, string Severity, string Message, string? Code);
+public sealed record LocationDto(string Path, int Line, int Column);
+public sealed record AnalyzeDto(DiagnosticDto[] Diagnostics, CompletionDto[] Completions);
+public sealed record RunDto(string Stdout, string Stderr, int ExitCode, int Milliseconds, DiagnosticDto[] Diagnostics);

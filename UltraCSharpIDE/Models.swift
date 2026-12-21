@@ -1,0 +1,93 @@
+import Foundation
+
+struct IDEProject: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var createdAt: Date = Date()
+    var modifiedAt: Date = Date()
+    var favorite: Bool = false
+}
+
+struct ProjectFile: Identifiable, Hashable {
+    var id: String { relativePath }
+    var relativePath: String
+    var name: String { (relativePath as NSString).lastPathComponent }
+    var isCode: Bool { relativePath.hasSuffix(".cs") }
+}
+
+struct IDESettings: Codable {
+    var darkTheme = true
+    var fontSize = 15.0
+    var lineWrap = false
+    var backendURL = "http://31.77.16.64:5187"
+    var backendToken = ""
+    var autoSave = true
+    var completionEnabled = true
+}
+
+struct CompletionItem: Identifiable, Decodable {
+    var id: String { displayText + "|" + (detail ?? "") }
+    let displayText: String
+    let insertText: String
+    let detail: String?
+    let kind: String?
+}
+
+struct DiagnosticItem: Identifiable, Decodable {
+    var id: String { "\(path):\(line):\(column):\(message)" }
+    let path: String
+    let line: Int
+    let column: Int
+    let severity: String
+    let message: String
+    let code: String?
+}
+
+struct RunResult: Decodable {
+    let stdout: String
+    let stderr: String
+    let exitCode: Int
+    let milliseconds: Int
+    let diagnostics: [DiagnosticItem]
+}
+
+struct SourcePayload: Encodable {
+    let path: String
+    let text: String
+}
+
+struct CompletionRequest: Encodable {
+    let files: [SourcePayload]
+    let path: String
+    let position: Int
+}
+
+struct DiagnosticsRequest: Encodable {
+    let files: [SourcePayload]
+}
+
+struct RunRequest: Encodable {
+    let files: [SourcePayload]
+    let stdin: String
+}
+
+struct AnalyzeRequest: Encodable {
+    let files: [SourcePayload]
+    let path: String
+    let position: Int
+}
+
+struct AnalyzeResult: Decodable {
+    let diagnostics: [DiagnosticItem]
+    let completions: [CompletionItem]
+}
+
+struct LocationItem: Identifiable, Decodable {
+    var id: String { "\(path):\(line):\(column)" }
+    let path: String
+    let line: Int
+    let column: Int
+}
+
+struct PairStart: Decodable { let id: String; let code: String }
+struct PairStatus: Decodable { let approved: Bool; let token: String? }

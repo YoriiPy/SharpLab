@@ -1,0 +1,650 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct HomeView: View {
+    @EnvironmentObject private var store: ProjectStore
+    @State private var search = ""
+    @State private var showingCreate = false
+    @State private var showingSettings = false
+    @State private var newName = ""
+
+    private var filtered: [IDEProject] {
+        store.projects.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+            .sorted { ($0.favorite ? 0 : 1, $1.modifiedAt) < ($1.favorite ? 0 : 1, $0.modifiedAt) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(filtered) { project in
+                    NavigationLink {
+                        WorkspaceView(project: project)
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                .font(.title2)
+                                .foregroundStyle(.green)
+                                .frame(width: 44, height: 44)
+                                .background(.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(project.name).font(.headline)
+                                    if project.favorite {
+                                        Image(systemName: "star.fill").foregroundStyle(.yellow).font(.caption)
+                                    }
+                                }
+                                Text("C# • .NET • \(project.modifiedAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { store.deleteProject(project) } label: {
+                            Label("Удалить", systemImage: "trash")
+                        }
+                        Button { store.toggleFavorite(project) } label: {
+                            Label("Избранное", systemImage: "star")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("SharpLab")
+            .searchable(text: $search, prompt: "Поиск проектов")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingCreate = true } label: { Image(systemName: "plus") }
+                }
+            }
+            .alert("Новый проект", isPresented: $showingCreate) {
+                TextField("Название", text: $newName)
+                Button("Создать") {
+                    _ = store.createProject(name: newName)
+                    newName = ""
+                }
+                Button("Отмена", role: .cancel) { newName = "" }
+            }
+            .sheet(isPresented: $showingSettings) { SettingsView() }
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: ProjectStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var status = "Не проверено"
+    @State private var pairCode = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Редактор") {
+                    Toggle("Тёмная тема", isOn: $store.settings.darkTheme)
+                    Toggle("Перенос строк", isOn: $store.settings.lineWrap)
+                    Toggle("Автосохранение", isOn: $store.settings.autoSave)
+                    Toggle("Подсказки", isOn: $store.settings.completionEnabled)
+                    HStack {
+                        Text("Размер шрифта")
+                        Slider(value: $store.settings.fontSize, in: 11...24, step: 1)
+                        Text("\(Int(store.settings.fontSize))").monospacedDigit()
+                    }
+                }
+                Section("Roslyn-сервер") {
+                    TextField("Адрес сервера", text: $store.settings.backendURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Токен", text: $store.settings.backendToken)
+                    Button("Проверить соединение") {
+                        Task {
+                            do {
+                                let ok = try await BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken).health()
+                                status = ok ? "Сервер работает" : "Сервер ответил ошибкой"
+                            } catch {
+                                status = "Нет соединения: \(error.localizedDescription)"
+                            }
+                        }
+                    }
+                    Button("Подключить этот iPhone") { Task { await pair() } }
+                    if !pairCode.isEmpty {
+                        Text("Код подключения: \(pairCode)")
+                            .font(.title3.bold().monospacedDigit())
+                        Text("Скажи этот код Шопи. После подтверждения токен сам сохранится в приложении.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(status).foregroundStyle(.secondary)
+                }
+                Section {
+                    Text("Код выполняется на Roslyn-сервере. iOS не разрешает полноценный локальный .NET SDK и запуск произвольных процессов внутри приложения.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Настройки")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+extension SettingsView {
+    private func pair() async {
+        let client = BackendClient(baseURL: store.settings.backendURL, token: "")
+        do {
+            let start = try await client.pairStart()
+            pairCode = start.code
+            status = "Жду подтверждения кода"
+            for _ in 0..<150 {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+                let result = try await client.pairStatus(id: start.id)
+                if result.approved, let token = result.token {
+                    store.settings.backendToken = token
+                    status = "iPhone подключён к Roslyn-серверу"
+                    pairCode = ""
+                    return
+                }
+            }
+            status = "Код подключения истёк"
+        } catch {
+            status = "Не удалось начать подключение: \(error.localizedDescription)"
+        }
+    }
+}
+
+struct WorkspaceView: View {
+    @EnvironmentObject private var store: ProjectStore
+    let project: IDEProject
+
+    @State private var files: [ProjectFile] = []
+    @State private var openFiles: [ProjectFile] = []
+    @State private var current: ProjectFile?
+    @State private var text = ""
+    @State private var cursor = 0
+    @State private var command: EditorCommand?
+    @State private var completions: [CompletionItem] = []
+    @State private var diagnostics: [DiagnosticItem] = []
+    @State private var console = "Готово к запуску."
+    @State private var stdin = ""
+    @State private var running = false
+    @State private var showFiles = false
+    @State private var showConsole = false
+    @State private var showSearch = false
+    @State private var showImporter = false
+    @State private var newFileName = ""
+    @State private var showingNewFile = false
+    @State private var renameName = ""
+    @State private var showingRename = false
+    @State private var searchText = ""
+    @State private var replaceText = ""
+    @State private var goLine = ""
+    @State private var status = "Локальный редактор"
+    @State private var analysisTask: Task<Void, Never>?
+    @State private var locations: [LocationItem] = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            tabBar
+            if !completions.isEmpty && store.settings.completionEnabled {
+                completionBar
+            }
+            ZStack(alignment: .topLeading) {
+                CodeEditor(
+                    text: $text,
+                    cursor: $cursor,
+                    command: $command,
+                    fontSize: store.settings.fontSize,
+                    dark: store.settings.darkTheme,
+                    lineWrap: store.settings.lineWrap,
+                    onTextChanged: scheduleAnalysis
+                )
+                lineNumbers
+            }
+            bottomBar
+        }
+        .navigationTitle(current?.name ?? project.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { showFiles = true } label: { Image(systemName: "folder") }
+                Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
+                Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
+                Button { command = .redo } label: { Image(systemName: "arrow.uturn.forward") }
+                Button { command = .hideKeyboard } label: { Image(systemName: "keyboard.chevron.compact.down") }
+            }
+        }
+        .sheet(isPresented: $showFiles) { fileSheet }
+        .sheet(isPresented: $showConsole) { consoleSheet }
+        .sheet(isPresented: $showSearch) { searchSheet }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                urls.forEach { store.importFile(from: $0, into: project) }
+                reloadFiles()
+            }
+        }
+        .alert("Новый файл", isPresented: $showingNewFile) {
+            TextField("Player.cs или Models/Player.cs", text: $newFileName)
+            Button("Создать") {
+                if let file = store.createFile(named: newFileName, in: project) {
+                    reloadFiles()
+                    open(file)
+                }
+                newFileName = ""
+            }
+            Button("Отмена", role: .cancel) { newFileName = "" }
+        }
+        .alert("Переименовать", isPresented: $showingRename) {
+            TextField("Новое имя", text: $renameName)
+            Button("Сохранить") {
+                if let current, let renamed = store.renameFile(current, to: renameName, in: project) {
+                    openFiles.removeAll { $0 == current }
+                    reloadFiles()
+                    open(renamed)
+                }
+            }
+            Button("Отмена", role: .cancel) {}
+        }
+        .onAppear {
+            reloadFiles()
+            if let first = files.first(where: { $0.name == "Program.cs" }) ?? files.first {
+                open(first)
+            }
+        }
+        .onDisappear { saveCurrent() }
+    }
+
+    private var tabBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(openFiles) { file in
+                    Button { open(file) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: file.isCode ? "doc.text" : "doc")
+                            Text(file.name)
+                            if openFiles.count > 1 {
+                                Image(systemName: "xmark")
+                                    .font(.caption2)
+                                    .onTapGesture { close(file) }
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(current == file ? Color.green.opacity(0.22) : Color.secondary.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { showingNewFile = true } label: {
+                    Image(systemName: "plus")
+                        .padding(7)
+                        .background(Color.secondary.opacity(0.12), in: Circle())
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+        }
+        .background(.bar)
+    }
+
+    private var completionBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(completions.prefix(30)) { item in
+                    Button { applyCompletion(item) } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.displayText).font(.caption.weight(.bold)).lineLimit(1)
+                            if let detail = item.detail, !detail.isEmpty {
+                                Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .background(.ultraThinMaterial)
+    }
+
+    private var lineNumbers: some View {
+        let count = min(2000, max(1, text.components(separatedBy: "\n").count))
+        return Text((1...count).map(String.init).joined(separator: "\n"))
+            .font(.system(size: store.settings.fontSize - 2, design: .monospaced))
+            .foregroundStyle(.secondary.opacity(0.55))
+            .multilineTextAlignment(.trailing)
+            .frame(width: 34, alignment: .trailing)
+            .padding(.top, 12)
+            .allowsHitTesting(false)
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                saveCurrent()
+                showConsole = true
+                Task { await run() }
+            } label: {
+                Label(running ? "Запуск…" : "Run", systemImage: "play.fill")
+                    .font(.headline)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .disabled(running)
+
+            Button { showConsole = true } label: {
+                Label("Консоль", systemImage: "terminal")
+            }
+            .buttonStyle(.bordered)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(status).font(.caption2).lineLimit(1)
+                Text("Ошибок: \(diagnostics.filter { $0.severity == "Error" }.count) • Предупреждений: \(diagnostics.filter { $0.severity != "Error" }.count)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("Ln \(currentLine)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private var currentLine: Int {
+        let ns = text as NSString
+        let safe = max(0, min(cursor, ns.length))
+        return ns.substring(to: safe).components(separatedBy: "\n").count
+    }
+
+    private var fileSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(files) { file in
+                    Button {
+                        open(file)
+                        showFiles = false
+                    } label: {
+                        HStack {
+                            Image(systemName: file.isCode ? "doc.text.fill" : "doc")
+                                .foregroundStyle(file.isCode ? .green : .secondary)
+                            VStack(alignment: .leading) {
+                                Text(file.name)
+                                Text(file.relativePath).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if current == file { Image(systemName: "checkmark").foregroundStyle(.green) }
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            store.deleteFile(file, in: project)
+                            openFiles.removeAll { $0 == file }
+                            reloadFiles()
+                        } label: { Label("Удалить", systemImage: "trash") }
+                    }
+                }
+            }
+            .navigationTitle("Файлы проекта")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Импорт") { showImporter = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingNewFile = true } label: { Image(systemName: "plus") }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var consoleSheet: some View {
+        NavigationStack {
+            VStack(spacing: 10) {
+                ScrollView {
+                    Text(console.isEmpty ? "Вывода нет." : console)
+                        .font(.system(.footnote, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding()
+                }
+                .background(Color.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 14))
+                .foregroundStyle(.green)
+
+                if !diagnostics.isEmpty {
+                    List(diagnostics) { item in
+                        Button {
+                            if let file = files.first(where: { $0.relativePath == item.path }) {
+                                open(file)
+                            }
+                            showConsole = false
+                            command = .goToLine(item.line)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(item.severity) \(item.code ?? "") • \(item.path):\(item.line):\(item.column)")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(item.severity == "Error" ? .red : .orange)
+                                Text(item.message).font(.caption)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 180)
+                }
+
+                TextField("Ввод программы, каждая строка отдельно", text: $stdin, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+
+                HStack {
+                    Button("Очистить") { console = "" }
+                    Spacer()
+                    Button {
+                        Task { await run() }
+                    } label: {
+                        Label(running ? "Выполняется" : "Запустить ещё раз", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+                    .disabled(running)
+                }
+            }
+            .padding()
+            .navigationTitle("Консоль")
+        }
+        .presentationDetents([.large])
+    }
+
+    private var searchSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Поиск и замена") {
+                    TextField("Найти", text: $searchText).autocorrectionDisabled()
+                    TextField("Заменить", text: $replaceText).autocorrectionDisabled()
+                    Button("Заменить всё") {
+                        guard !searchText.isEmpty else { return }
+                        command = .replaceAll(text.replacingOccurrences(of: searchText, with: replaceText))
+                        showSearch = false
+                    }
+                }
+                Section("Переход") {
+                    TextField("Номер строки", text: $goLine).keyboardType(.numberPad)
+                    Button("Перейти") {
+                        if let line = Int(goLine) { command = .goToLine(line) }
+                        showSearch = false
+                    }
+                }
+                Section("Roslyn-навигация") {
+                    Button("Перейти к определению") { Task { await navigate(definition: true) } }
+                    Button("Найти все ссылки") { Task { await navigate(definition: false) } }
+                    ForEach(locations) { location in
+                        Button("\(location.path):\(location.line):\(location.column)") {
+                            if let file = files.first(where: { $0.relativePath == location.path }) { open(file) }
+                            showSearch = false
+                            command = .goToLine(location.line)
+                        }
+                    }
+                }
+                Section("Файл") {
+                    Button("Переименовать текущий файл") {
+                        renameName = current?.relativePath ?? ""
+                        showSearch = false
+                        showingRename = true
+                    }
+                    Button("Форматировать отступы") {
+                        command = .replaceAll(formatCode(text))
+                        showSearch = false
+                    }
+                }
+            }
+            .navigationTitle("Навигация")
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func reloadFiles() {
+        files = store.files(in: project)
+    }
+
+    private func open(_ file: ProjectFile) {
+        saveCurrent()
+        current = file
+        if !openFiles.contains(file) { openFiles.append(file) }
+        text = store.read(file, in: project)
+        cursor = 0
+        completions = []
+        scheduleAnalysis()
+    }
+
+    private func close(_ file: ProjectFile) {
+        openFiles.removeAll { $0 == file }
+        if current == file, let next = openFiles.first {
+            open(next)
+        }
+    }
+
+    private func saveCurrent() {
+        guard let current, store.settings.autoSave else { return }
+        store.write(text, to: current, in: project)
+    }
+
+    private func sourcePayloads() -> [SourcePayload] {
+        saveCurrent()
+        return files.filter(\.isCode).map { file in
+            SourcePayload(path: file.relativePath, text: file == current ? text : store.read(file, in: project))
+        }
+    }
+
+    private func scheduleAnalysis() {
+        saveCurrent()
+        analysisTask?.cancel()
+        analysisTask = Task {
+            try? await Task.sleep(nanoseconds: 280_000_000)
+            guard !Task.isCancelled, let current, current.isCode else { return }
+            let payloads = sourcePayloads()
+            let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
+            do {
+                let result = try await client.analyze(files: payloads, path: current.relativePath, position: cursor)
+                diagnostics = result.diagnostics
+                completions = result.completions
+                status = "Roslyn подключён • без JIT"
+            } catch {
+                diagnostics = localDiagnostics()
+                completions = LocalCompletion.items(prefix: currentWord())
+                status = "Сервер недоступен, локальный режим"
+            }
+        }
+    }
+
+    private func currentWord() -> String {
+        let ns = text as NSString
+        let safe = max(0, min(cursor, ns.length))
+        let before = ns.substring(to: safe)
+        let parts = before.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        return parts.last ?? ""
+    }
+
+    private func applyCompletion(_ item: CompletionItem) {
+        let word = currentWord()
+        let ns = text as NSString
+        let safe = max(0, min(cursor, ns.length))
+        let start = max(0, safe - (word as NSString).length)
+        let range = NSRange(location: start, length: safe - start)
+        let updated = ns.replacingCharacters(in: range, with: item.insertText)
+        command = .replaceRange(updated, start + (item.insertText as NSString).length)
+        completions = []
+    }
+
+    private func localDiagnostics() -> [DiagnosticItem] {
+        var result: [DiagnosticItem] = []
+        let pairs: [(Character, Character, String)] = [("{", "}", "фигурная скобка"), ("(", ")", "круглая скобка"), ("[", "]", "квадратная скобка")]
+        for (open, close, name) in pairs {
+            let opens = text.filter { $0 == open }.count
+            let closes = text.filter { $0 == close }.count
+            if opens != closes {
+                result.append(DiagnosticItem(path: current?.relativePath ?? "Program.cs", line: 1, column: 1, severity: "Warning", message: "Несбалансированная \(name): \(opens) открывающих, \(closes) закрывающих", code: "LOCAL"))
+            }
+        }
+        return result
+    }
+
+    private func run() async {
+        running = true
+        console = "Компиляция и запуск на Roslyn-сервере…"
+        let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
+        do {
+            let result = try await client.run(files: sourcePayloads(), stdin: stdin)
+            diagnostics = result.diagnostics
+            var output = result.stdout
+            if !result.stderr.isEmpty {
+                output += (output.isEmpty ? "" : "\n") + result.stderr
+            }
+            output += "\n\n[Код выхода: \(result.exitCode), время: \(result.milliseconds) мс]"
+            console = output
+            status = "Запуск завершён"
+        } catch {
+            console = "Не удалось запустить код.\n\n\(error.localizedDescription)\n\nПроверь адрес Roslyn-сервера в настройках. Редактор и файлы работают локально, выполнение C# требует сервер из-за ограничений iOS."
+            status = "Сервер выполнения недоступен"
+        }
+        running = false
+    }
+
+    private func navigate(definition: Bool) async {
+        guard let current else { return }
+        let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
+        do {
+            locations = definition
+                ? try await client.definition(files: sourcePayloads(), path: current.relativePath, position: cursor)
+                : try await client.references(files: sourcePayloads(), path: current.relativePath, position: cursor)
+            if locations.count == 1, let location = locations.first {
+                if let file = files.first(where: { $0.relativePath == location.path }) { open(file) }
+                showSearch = false
+                command = .goToLine(location.line)
+            }
+            status = locations.isEmpty ? "Определение не найдено" : "Найдено мест: \(locations.count)"
+        } catch {
+            status = "Roslyn-навигация недоступна"
+        }
+    }
+
+    private func formatCode(_ source: String) -> String {
+        var level = 0
+        return source.components(separatedBy: "\n").map { raw in
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("}") { level = max(0, level - 1) }
+            let formatted = String(repeating: "    ", count: level) + line
+            if line.hasSuffix("{") { level += 1 }
+            return formatted
+        }.joined(separator: "\n")
+    }
+}

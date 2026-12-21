@@ -1,0 +1,66 @@
+name: Build Ultra C# IDE IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Build Roslyn backend
+        run: dotnet build Backend/UltraCSharpBackend.csproj -c Release
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild -project UltraCSharpIDE.xcodeproj \
+            -scheme UltraCSharpIDE \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build.log || {
+              grep -E 'error:' build.log | head -20 | while IFS= read -r line; do
+                esc=$(printf '%s' "$line" | sed 's/%/%25/g; s/\r/%0D/g')
+                echo "::error::$esc"
+              done
+              exit 65
+            }
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/UltraCSharpIDE.app
+          test -d "$APP"
+          codesign --force --sign - "$APP"
+          rm -rf Payload UltraCSharpIDE.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry UltraCSharpIDE.ipa Payload
+          du -h UltraCSharpIDE.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraCSharpIDE-ipa
+          path: UltraCSharpIDE.ipa
+          if-no-files-found: error
