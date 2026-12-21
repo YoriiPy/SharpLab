@@ -112,15 +112,15 @@ app.MapPost("/api/pair/approve", (PairApproveRequest request, HttpContext contex
     return Results.Ok(new { ok = true });
 });
 
-app.MapPost("/api/diagnostics", (DiagnosticsRequest request) =>
+app.MapPost("/api/diagnostics", (DiagnosticsRequest request, HttpContext context) =>
 {
     var compilation = BuildCompilation(request.Files);
-    return Results.Ok(ReadDiagnostics(compilation));
+    return Results.Ok(ReadDiagnostics(compilation, context.RequestAborted));
 });
 
 app.MapPost("/api/complete", async (CompletionRequest request) => Results.Ok(await GetCompletions(request)));
 
-app.MapPost("/api/analyze", async (CompletionRequest request) =>
+app.MapPost("/api/analyze", async (CompletionRequest request, HttpContext context) =>
 {
     if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
     if (!await analyzeSemaphore.WaitAsync(TimeSpan.FromSeconds(2))) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -128,7 +128,7 @@ app.MapPost("/api/analyze", async (CompletionRequest request) =>
     {
     var key = CacheKey(request);
     if (analyzeCache.TryGetValue(key, out var cached)) return Results.Ok(cached);
-    var diagnosticsTask = Task.Run(() => ReadDiagnostics(BuildCompilation(request.Files)));
+    var diagnosticsTask = Task.Run(() => ReadDiagnostics(BuildCompilation(request.Files), context.RequestAborted));
     var completionsTask = GetCompletions(request);
     await Task.WhenAll(diagnosticsTask, completionsTask);
     var result = new AnalyzeDto(diagnosticsTask.Result, completionsTask.Result);
@@ -491,9 +491,9 @@ static IEnumerable<MetadataReference> TrustedReferences()
     }
 }
 
-static DiagnosticDto[] ReadDiagnostics(CSharpCompilation compilation)
+static DiagnosticDto[] ReadDiagnostics(CSharpCompilation compilation, CancellationToken cancellationToken = default)
 {
-    return compilation.GetDiagnostics()
+    return compilation.GetDiagnostics(cancellationToken)
         .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
         .Take(200)
         .Select(d =>
