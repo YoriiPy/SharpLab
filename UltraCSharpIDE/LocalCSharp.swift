@@ -946,14 +946,32 @@ final class LocalInterpreter {
                         if let value = arguments.first { values.append(value) }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "Remove":
-                        if let index = values.firstIndex(where: { $0.text == arguments.first?.text }) { values.remove(at: index) }
-                        lastEnvUpdate = (parts[0], .array(values)); return .bool(true)
+                        if let index = values.firstIndex(where: { $0.text == arguments.first?.text }) {
+                            values.remove(at: index)
+                            lastEnvUpdate = (parts[0], .array(values)); return .bool(true)
+                        }
+                        return .bool(false)
+                    case "RemoveAt":
+                        let index = Int(arguments.first?.number ?? -1)
+                        if values.indices.contains(index) { values.remove(at: index) }
+                        lastEnvUpdate = (parts[0], .array(values)); return .null
+                    case "Insert":
+                        let index = max(0, min(values.count, Int(arguments.first?.number ?? 0)))
+                        if arguments.count > 1 { values.insert(arguments[1], at: index) }
+                        lastEnvUpdate = (parts[0], .array(values)); return .null
+                    case "Reverse":
+                        values.reverse()
+                        lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "Contains": return .bool(values.contains { $0.text == arguments.first?.text })
                     case "IndexOf": return .int(values.firstIndex { $0.text == arguments.first?.text } ?? -1)
                     case "Clear":
                         lastEnvUpdate = (parts[0], .array([])); return .null
                     case "Sort":
-                        values.sort { $0.number < $1.number }
+                        if values.contains(where: { if case .string = $0 { return true }; return false }) {
+                            values.sort { $0.text < $1.text }
+                        } else {
+                            values.sort { $0.number < $1.number }
+                        }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "Enqueue", "Push":
                         if let value = arguments.first { values.append(value) }

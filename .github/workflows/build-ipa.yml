@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.3
-          name: SharpLab 2.6.3
-          body: "SharpLab latest — Console.WriteLine format arguments."
+          tag_name: v2.6.4
+          name: SharpLab 2.6.4
+          body: "SharpLab latest — string Sort, List RemoveAt Insert Reverse, honest Remove."
           files: SharpLab.ipa
