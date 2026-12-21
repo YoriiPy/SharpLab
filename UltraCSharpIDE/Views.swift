@@ -118,7 +118,7 @@ struct SettingsView: View {
                     Toggle("Перенос строк", isOn: $store.settings.lineWrap)
                     Toggle("Автосохранение", isOn: $store.settings.autoSave)
                     Toggle("Подсказки", isOn: $store.settings.completionEnabled)
-                    HStack {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Размер шрифта")
                         Slider(value: $store.settings.fontSize, in: 11...24, step: 1)
                         Text("\(Int(store.settings.fontSize))").monospacedDigit()
@@ -216,7 +216,7 @@ struct SettingsView: View {
                         Text("276 / 174").tag(2)
                     }
                     .pickerStyle(.segmented)
-                    HStack {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Высота клавиатуры")
                         Slider(value: Binding(
                             get: { store.settings.keyboardHeightScale },
@@ -224,7 +224,7 @@ struct SettingsView: View {
                         ), in: 0.7...1.35, step: 0.01)
                         Text("\(Int(store.settings.keyboardHeightScale * 100))%").monospacedDigit()
                     }
-                    HStack {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Радиус клавиш")
                         Slider(value: Binding(
                             get: { store.settings.keyCornerRadius },
@@ -232,7 +232,7 @@ struct SettingsView: View {
                         ), in: 2...16, step: 1)
                         Text("\(Int(store.settings.keyCornerRadius))").monospacedDigit()
                     }
-                    HStack {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Интенсивность цветов")
                         Slider(value: Binding(
                             get: { store.settings.intensity },
@@ -262,7 +262,9 @@ struct SettingsView: View {
                         onInsert: { keyboardPreviewText += $0 },
                         onDelete: { if !keyboardPreviewText.isEmpty { keyboardPreviewText.removeLast() } }
                     )
+                    .frame(maxWidth: .infinity)
                     .frame(height: store.settings.keyboardHeightScale < 0.85 ? 196 : (store.settings.keyboardHeightScale > 1.02 ? 276 : 236))
+                    .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 Section("Режим работы") {
@@ -564,8 +566,8 @@ struct WorkspaceView: View {
                 Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).font(.caption)
                 Text(TutorAI.explain(diagnostic: firstError))
                     .font(.caption2)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 2)
                 Button { showTutor = true } label: {
                     Image(systemName: "brain.head.profile").foregroundStyle(.green).font(.caption)
@@ -577,7 +579,8 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Скрыть подсказку")
             }
             .padding(.horizontal, 10)
-            .frame(height: 28)
+            .padding(.vertical, 5)
+            .frame(minHeight: 28)
             .background(Color.orange.opacity(0.14))
         }
     }
@@ -708,7 +711,7 @@ struct WorkspaceView: View {
             Divider()
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(completions.prefix(30).enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(completions.prefix(12).enumerated()), id: \.element.id) { index, item in
                         Button { applyCompletion(item) } label: {
                             HStack(spacing: 8) {
                                 Text(completionBadge(item.kind))
@@ -737,9 +740,9 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: landscape ? 108 : 180)
+            .frame(maxHeight: landscape ? 108 : 144)
         }
-        .frame(maxWidth: landscape ? 330 : 340, alignment: .leading)
+        .frame(maxWidth: landscape ? 330 : 300, alignment: .leading)
         .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.25)))
         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
@@ -873,7 +876,7 @@ struct WorkspaceView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(2)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .frame(height: 38)
         .background(store.settings.theme.panel.color)
     }
@@ -936,9 +939,10 @@ struct WorkspaceView: View {
         Button { showOutline = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "doc.text.fill").foregroundStyle(store.settings.theme.accent.color).font(.caption2)
-                Text(current?.name ?? "—").lineLimit(1).truncationMode(.middle)
-                ForEach(Array(breadcrumbChain.enumerated()), id: \.offset) { _, symbol in
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                ForEach(Array(breadcrumbChain.enumerated()), id: \.offset) { index, symbol in
+                    if index > 0 {
+                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                    }
                     Text(symbol).lineLimit(1).foregroundStyle(.green)
                 }
                 Spacer()
@@ -955,7 +959,7 @@ struct WorkspaceView: View {
     private var breadcrumbChain: [String] {
         var chain: [String] = []
         let excluded = Set([project.name, current?.name ?? "", (current?.name ?? "").replacingOccurrences(of: ".cs", with: "")])
-        for kind in ["class", "method"] {
+        for kind in ["namespace", "class", "method"] {
             if let symbol = outlineSymbols.last(where: { $0.kind == kind && $0.line <= currentLine }) {
                 let name = symbol.name.replacingOccurrences(of: "()", with: "")
                 if !excluded.contains(name) && !chain.contains(name) {

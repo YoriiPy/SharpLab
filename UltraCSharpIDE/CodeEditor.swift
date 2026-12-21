@@ -92,6 +92,10 @@ struct CodeEditor: UIViewRepresentable {
         pinch.delegate = context.coordinator
         view.addGestureRecognizer(pinch)
         view.text = text
+        view.typingAttributes = [
+            .font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
+            .foregroundColor: theme.base.ui
+        ]
         context.coordinator.highlight(view)
         return view
     }
@@ -104,12 +108,15 @@ struct CodeEditor: UIViewRepresentable {
             view.selectedRange = NSRange(location: location, length: 0)
             view.scrollRangeToVisible(view.selectedRange)
         }
-        // Cached inside: recolors on theme/font/intensity change, skips otherwise.
-        context.coordinator.highlight(view)
-        view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         view.backgroundColor = theme.bg.ui
-        view.textColor = theme.base.ui
         view.tintColor = theme.accent.ui
+        view.typingAttributes = [
+            .font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
+            .foregroundColor: theme.base.ui
+        ]
+        // Highlight last: setting font/textColor after it would wipe
+        // every token color back to monochrome base.
+        context.coordinator.highlight(view)
         context.coordinator.textView = view
         wireShortcuts(view, context: context)
         context.coordinator.installKeyboard(in: view)
@@ -776,9 +783,11 @@ final class SharpKeyboardView: UIView {
         self.onMove = onMove
         self.onHide = onHide
         self.onRun = onRun
-        super.init(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 236))
+        let screen = UIScreen.main.bounds
+        super.init(frame: CGRect(x: 0, y: 0, width: landscape ? max(screen.width, screen.height) : min(screen.width, screen.height), height: 236))
         frame.size.height = targetHeight
-        autoresizingMask = [.flexibleWidth]
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        clipsToBounds = true
         backgroundColor = theme.panel.mixed(with: theme.bg, amount: 0.35).ui
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.35
@@ -803,6 +812,21 @@ final class SharpKeyboardView: UIView {
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: UIView.noIntrinsicMetric, height: targetHeight)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if let window {
+            frame.size.width = window.bounds.width
+            frame.size.height = targetHeight
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if abs(frame.size.height - targetHeight) > 1, window != nil {
+            frame.size.height = targetHeight
+        }
     }
 
     private func color(_ kind: Kind) -> UIColor {

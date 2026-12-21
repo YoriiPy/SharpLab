@@ -748,8 +748,7 @@ app.MapPost("/api/run/stream", async (RunRequest request, HttpContext context) =
         await Task.WhenAny(Task.WhenAll(stdoutTask, stderrTask), Task.Delay(2000));
         var stdout = Limit(Snapshot(stdoutBuilder));
         var stderr = Limit(Snapshot(stderrBuilder));
-        var runResult = new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics);
-        return Results.Ok(runResult);
+        await WriteEvent(new { type = "final", result = new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics) }); return;
     }
     finally
     {
