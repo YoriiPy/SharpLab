@@ -194,6 +194,7 @@ enum LocalCSharp {
             MemberInfo("Shared", "property", "Random Shared { get; }", "Общий генератор случайных чисел")
         ],
         "string": [
+            MemberInfo("Empty", "field", "string Empty", "Пустая строка"),
             MemberInfo("Length", "property", "int Length { get; }", "Количество символов"),
             MemberInfo("Contains", "method", "bool Contains(string value)", "Есть ли подстрока"),
             MemberInfo("Replace", "method", "string Replace(string oldValue, string newValue)", "Заменяет подстроку"),
@@ -277,6 +278,10 @@ enum LocalCSharp {
         "double": [
             MemberInfo("Parse", "method", "double Parse(string text)", "Разбирает дробное число"),
             MemberInfo("TryParse", "method", "bool TryParse(string text, out double result)", "Безопасный разбор дробного числа"),
+            MemberInfo("MaxValue", "field", "double MaxValue", "Самое большое значение double"),
+            MemberInfo("MinValue", "field", "double MinValue", "Самое маленькое значение double"),
+            MemberInfo("NaN", "field", "double NaN", "Не число: результат 0.0/0.0"),
+            MemberInfo("PositiveInfinity", "field", "double PositiveInfinity", "Плюс бесконечность"),
             MemberInfo("ToString", "method", "string ToString()", "Число в строку")
         ],
         "bool": [
@@ -291,10 +296,6 @@ enum LocalCSharp {
         ],
         "Thread": [
             MemberInfo("Sleep", "method", "void Sleep(int milliseconds)", "Пауза потока в миллисекундах")
-        ],
-        "Environment": [
-            MemberInfo("NewLine", "property", "string NewLine { get; }", "Перевод строки для этой системы"),
-            MemberInfo("MachineName", "property", "string MachineName { get; }", "Имя компьютера, полный вариант на сервере")
         ],
         "Guid": [
             MemberInfo("NewGuid", "method", "Guid NewGuid()", "Новый уникальный идентификатор"),
@@ -812,6 +813,8 @@ enum LocalCSharp {
             ("ex.Message", "using System; class P{static void Main(){try{throw new Exception(\"boom\");}catch(Exception ex){Console.WriteLine(ex.Message);}}}", "boom"),
             ("Dictionary TryGetValue", "using System; using System.Collections.Generic; class P{static void Main(){var prices=new Dictionary<string,int>{{\"меч\",50}}; if(prices.TryGetValue(\"меч\", out var price)) Console.WriteLine(price); if(!prices.TryGetValue(\"щит\", out var missing)) Console.WriteLine(\"нет\");}}", "50\nнет"),
             ("TrimStart и TrimEnd", "using System; class P{static void Main(){string s=\"  SharpLab  \"; Console.WriteLine(s.TrimStart().TrimEnd());}}", "SharpLab"),
+            ("int.MaxValue", "using System; class P{static void Main(){Console.WriteLine(int.MaxValue); Console.WriteLine(int.MinValue);}}", "2147483647\n-2147483648"),
+            ("string.Empty", "using System; class P{static void Main(){string s=string.Empty; Console.WriteLine(s.Length);}}", "0"),
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -2428,7 +2431,27 @@ private struct ExpressionParser {
                 }
             }
             var result: LocalValue = .null
-            if name == "Environment.NewLine" {
+            if name == "int.MaxValue" {
+                result = .int(2147483647)
+            } else if name == "int.MinValue" {
+                result = .int(-2147483648)
+            } else if name == "long.MaxValue" {
+                result = .int(Int.max)
+            } else if name == "long.MinValue" {
+                result = .int(Int.min)
+            } else if name == "double.MaxValue" {
+                result = .double(Double.greatestFiniteMagnitude)
+            } else if name == "double.MinValue" {
+                result = .double(-Double.greatestFiniteMagnitude)
+            } else if name == "double.NaN" {
+                result = .double(Double.nan)
+            } else if name == "double.PositiveInfinity" {
+                result = .double(Double.infinity)
+            } else if name == "double.NegativeInfinity" {
+                result = .double(-Double.infinity)
+            } else if name == "string.Empty" || name == "String.Empty" {
+                result = .string("")
+            } else if name == "Environment.NewLine" {
                 result = .string("\n")
             } else if name == "Environment.MachineName" {
                 result = .string("iPhone")

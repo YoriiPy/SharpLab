@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.4.0
+- Local constants: int/long/double MaxValue/MinValue, double.NaN/Infinity, string.Empty execute locally and appear in IntelliSense. Removed duplicate Environment member table that shadowed the full one. Two new self-tests (45 total).
+
 ## 6.3.0
 - Keyboard size presets (Компакт/Обычная/Крупная) in settings, slider stays for fine tune.
 - Signature help is a fixed 32pt themed strip; IntelliSense rows fixed 36pt, about 5 visible in portrait and 3 in landscape, never covering half the screen.
