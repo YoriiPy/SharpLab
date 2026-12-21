@@ -119,6 +119,77 @@ struct SettingsView: View {
                         Text("\(Int(store.settings.fontSize))").monospacedDigit()
                     }
                 }
+                Section("Тема IDE") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(IDETheme.all) { theme in
+                                Button {
+                                    store.settings.themeName = theme.name
+                                    store.settings.darkTheme = theme.dark
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack(spacing: 4) {
+                                            Circle().fill(theme.accent.color).frame(width: 8, height: 8)
+                                            Text(theme.name).font(.caption.weight(.bold)).foregroundStyle(theme.base.color).lineLimit(1)
+                                        }
+                                        Text("class Player {").font(.caption2.monospaced()).foregroundStyle(theme.keyword.color)
+                                        Text("  int Health;").font(.caption2.monospaced()).foregroundStyle(theme.type.color)
+                                        Text("  Heal() => \"ok\";").font(.caption2.monospaced()).foregroundStyle(theme.method.color)
+                                        HStack(spacing: 3) {
+                                            ForEach(Array([theme.keyword, theme.type, theme.method, theme.string, theme.number, theme.accent].enumerated()), id: \.offset) { _, rgb in
+                                                RoundedRectangle(cornerRadius: 3).fill(rgb.color).frame(width: 16, height: 8)
+                                            }
+                                        }
+                                    }
+                                    .padding(9)
+                                    .frame(width: 142, alignment: .leading)
+                                    .background(theme.bg.color, in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(store.settings.theme.name == theme.name ? theme.accent.color : Color.secondary.opacity(0.25), lineWidth: store.settings.theme.name == theme.name ? 2.5 : 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    Text("Тема меняет редактор, токены, клавиатуру, панели и подсказки согласованно.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Клавиатура и красота") {
+                    Toggle("Кастомная клавиатура C#", isOn: Binding(
+                        get: { store.settings.useCustomKeyboard },
+                        set: { store.settings.customKeyboard = $0 }
+                    ))
+                    HStack {
+                        Text("Высота клавиатуры")
+                        Slider(value: Binding(
+                            get: { store.settings.keyboardHeightScale },
+                            set: { store.settings.keyboardScale = $0 }
+                        ), in: 0.7...1.35, step: 0.01)
+                        Text("\(Int(store.settings.keyboardHeightScale * 100))%").monospacedDigit()
+                    }
+                    HStack {
+                        Text("Радиус клавиш")
+                        Slider(value: Binding(
+                            get: { store.settings.keyCornerRadius },
+                            set: { store.settings.keyRadius = $0 }
+                        ), in: 2...16, step: 1)
+                        Text("\(Int(store.settings.keyCornerRadius))").monospacedDigit()
+                    }
+                    HStack {
+                        Text("Интенсивность цветов")
+                        Slider(value: Binding(
+                            get: { store.settings.intensity },
+                            set: { store.settings.colorIntensity = $0 }
+                        ), in: 0.4...1.4, step: 0.05)
+                        Text("\(Int(store.settings.intensity * 100))%").monospacedDigit()
+                    }
+                    Toggle("Анимации нажатий", isOn: Binding(
+                        get: { store.settings.animations },
+                        set: { store.settings.animationsEnabled = $0 }
+                    ))
+                    Text("Свайп по пробелу двигает курсор. Долгое нажатие буквы даёт символ, долгое ⌫ стирает слово. ✂ вставляет сниппеты по кругу.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("Режим работы") {
                     Toggle("Полностью локально без интернета", isOn: Binding(
                         get: { store.settings.offlineMode ?? false },
@@ -262,14 +333,42 @@ struct WorkspaceView: View {
     @State private var signatureHelp: String?
     @State private var consoleTab = 0
     @State private var editorScrollY: CGFloat = 0
+    @State private var focusMode = false
+    @State private var splitConsole = false
+    @Environment(\.dismiss) private var dismissWorkspace
 
     var body: some View {
-        VStack(spacing: 0) {
-            tabBar
-            breadcrumbBar
-            tutorHintBar
-            editorStack
-            bottomBar
+        GeometryReader { geometry in
+            let landscape = geometry.size.width > geometry.size.height
+            VStack(spacing: 0) {
+                if landscape {
+                    if !focusMode { compactTopBar }
+                } else {
+                    tabBar
+                    breadcrumbBar
+                    tutorHintBar
+                }
+                if landscape && splitConsole {
+                    HStack(spacing: 0) {
+                        editorStack(landscape: true)
+                        Divider()
+                        splitConsolePanel
+                            .frame(width: max(240, geometry.size.width * 0.34))
+                    }
+                } else {
+                    editorStack(landscape: landscape)
+                }
+                if !landscape {
+                    bottomBar
+                }
+            }
+            .background(store.settings.theme.bg.color)
+            .overlay(alignment: .topTrailing) {
+                if landscape && focusMode {
+                    floatingButtons
+                }
+            }
+            .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
         }
         .navigationTitle(current?.name ?? project.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -386,16 +485,25 @@ struct WorkspaceView: View {
         }
     }
 
-    private var editorStack: some View {
+    private func editorStack(landscape: Bool) -> some View {
         ZStack(alignment: .topLeading) {
             CodeEditor(
                 text: $text,
                 cursor: $cursor,
                 command: $command,
-                fontSize: store.settings.fontSize,
-                dark: store.settings.darkTheme,
+                fontSize: landscape ? min(store.settings.fontSize, 14) : store.settings.fontSize,
+                dark: store.settings.theme.dark,
                 lineWrap: store.settings.lineWrap,
                 errorRanges: editorErrorRanges,
+                theme: store.settings.theme,
+                customKeyboard: store.settings.useCustomKeyboard,
+                keyboardScale: store.settings.keyboardHeightScale,
+                keyRadius: store.settings.keyCornerRadius,
+                intensity: store.settings.intensity,
+                animations: store.settings.animations,
+                onRun: { runFromKeyboard() },
+                onConsole: { consoleTab = 0; showConsole = true },
+                landscape: landscape,
                 onTextChanged: scheduleAnalysis,
                 onCursorChanged: updateLocalIntelliSense,
                 onQuickInfo: { offset in
@@ -408,12 +516,12 @@ struct WorkspaceView: View {
                 }
             )
             lineNumbers
-            intelliSenseOverlay
+            intelliSenseOverlay(landscape: landscape)
         }
     }
 
     @ViewBuilder
-    private var intelliSenseOverlay: some View {
+    private func intelliSenseOverlay(landscape: Bool) -> some View {
         if store.settings.completionEnabled && (!completions.isEmpty || signatureHelp != nil) {
             VStack(alignment: .leading, spacing: 6) {
                 if let signatureHelp {
@@ -426,7 +534,7 @@ struct WorkspaceView: View {
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
                 if !completions.isEmpty {
-                    completionPopup
+                    completionPopup(landscape: landscape)
                 }
             }
             .padding(.horizontal, 8)
@@ -468,7 +576,7 @@ struct WorkspaceView: View {
         .background(.bar)
     }
 
-    private var completionPopup: some View {
+    private func completionPopup(landscape: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "text.cursor").foregroundStyle(.green)
@@ -510,9 +618,9 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: 252)
+            .frame(maxHeight: landscape ? 132 : 252)
         }
-        .frame(maxWidth: 380, alignment: .leading)
+        .frame(maxWidth: landscape ? 330 : 380, alignment: .leading)
         .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.25)))
         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
@@ -713,12 +821,147 @@ struct WorkspaceView: View {
 
     private var breadcrumbChain: [String] {
         var chain: [String] = []
+        let excluded = Set([project.name, current?.name ?? "", (current?.name ?? "").replacingOccurrences(of: ".cs", with: "")])
         for kind in ["namespace", "class", "method"] {
             if let symbol = outlineSymbols.last(where: { $0.kind == kind && $0.line <= currentLine }) {
-                chain.append(symbol.name.replacingOccurrences(of: "()", with: ""))
+                let name = symbol.name.replacingOccurrences(of: "()", with: "")
+                if !excluded.contains(name) && !chain.contains(name) {
+                    chain.append(name)
+                }
             }
         }
         return chain
+    }
+
+    private func runFromKeyboard() {
+        saveCurrent()
+        consoleTab = diagnostics.contains { $0.severity == "Error" } ? 1 : 0
+        if !splitConsole { showConsole = true }
+        Task { await run() }
+    }
+
+    private var compactTopBar: some View {
+        HStack(spacing: 8) {
+            Button { dismissWorkspace() } label: { Image(systemName: "chevron.left") }
+                .accessibilityLabel("Назад к проектам")
+            Image(systemName: "doc.text.fill").foregroundStyle(store.settings.theme.accent.color)
+            Text(current?.name ?? project.name)
+                .font(.caption.weight(.bold)).lineLimit(1)
+            ForEach(Array(breadcrumbChain.enumerated()), id: \.offset) { _, symbol in
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                Text(symbol).font(.caption).foregroundStyle(store.settings.theme.accent.color).lineLimit(1)
+            }
+            if let firstError = diagnostics.first(where: { $0.severity == "Error" }) {
+                Button { showTutor = true } label: {
+                    Label("стр. \(firstError.line)", systemImage: "lightbulb.fill")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.yellow)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ошибка, открыть учебный ИИ")
+            }
+            Spacer(minLength: 4)
+            Text("Ln \(currentLine):\(currentColumn)")
+                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            Button { splitConsole.toggle() } label: {
+                Image(systemName: splitConsole ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+            }
+            .accessibilityLabel("Код и консоль рядом")
+            Button { focusMode = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .accessibilityLabel("Режим фокуса")
+            Button { showFiles = true } label: { Image(systemName: "folder") }
+                .accessibilityLabel("Файлы")
+            Button { showTutor = true } label: { Image(systemName: "brain.head.profile") }
+                .accessibilityLabel("Учебный ИИ")
+            Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
+                .accessibilityLabel("Отменить")
+            Button { runFromKeyboard() } label: {
+                Label(running ? "…" : "Run", systemImage: "play.fill")
+                    .font(.caption.weight(.bold))
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .tint(store.settings.theme.accent.color)
+            .disabled(running)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background(store.settings.theme.panel.color)
+        .foregroundStyle(store.settings.theme.base.color)
+    }
+
+    private var floatingButtons: some View {
+        HStack(spacing: 8) {
+            Button { runFromKeyboard() } label: {
+                Image(systemName: "play.fill")
+                    .padding(10)
+                    .background(store.settings.theme.accent.color, in: Circle())
+                    .foregroundStyle(.black)
+            }
+            .accessibilityLabel("Запустить")
+            Button { consoleTab = 0; showConsole = true } label: {
+                Image(systemName: "terminal")
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Консоль")
+            Button { focusMode = false } label: {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Выйти из фокуса")
+        }
+        .padding(10)
+        .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+    }
+
+    private var splitConsolePanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Label("Консоль", systemImage: "terminal")
+                    .font(.caption.weight(.bold))
+                Spacer()
+                Text("✕\(diagnostics.filter { $0.severity == "Error" }.count) ⚠\(diagnostics.filter { $0.severity != "Error" }.count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(diagnostics.contains { $0.severity == "Error" } ? .red : .secondary)
+                Button { splitConsole = false } label: { Image(systemName: "xmark.circle.fill") }
+                    .accessibilityLabel("Закрыть панель консоли")
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(store.settings.theme.panel.color)
+            ScrollView {
+                Text(console.isEmpty ? "Готово к запуску." : console)
+                    .font(.caption.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .textSelection(.enabled)
+            }
+            if !diagnostics.isEmpty {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(diagnostics.prefix(12)) { item in
+                            Button { command = .goToLine(item.line) } label: {
+                                Text("\(item.severity == "Error" ? "✕" : "⚠") \(item.line): \(item.message)")
+                                    .font(.caption2)
+                                    .foregroundStyle(item.severity == "Error" ? .red : .orange)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(2)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                }
+                .frame(maxHeight: 110)
+            }
+        }
+        .background(store.settings.theme.bg.color)
+        .foregroundStyle(store.settings.theme.base.color)
     }
 
     private var outlineSheet: some View {

@@ -24,6 +24,20 @@ struct IDESettings: Codable {
     var autoSave = true
     var completionEnabled = true
     var offlineMode: Bool? = false
+    var themeName: String? = nil
+    var customKeyboard: Bool? = nil
+    var keyboardScale: Double? = nil
+    var keyRadius: Double? = nil
+    var colorIntensity: Double? = nil
+    var animationsEnabled: Bool? = nil
+    var focusModeDefault: Bool? = nil
+
+    var theme: IDETheme { IDETheme.named(themeName) }
+    var useCustomKeyboard: Bool { customKeyboard ?? true }
+    var keyboardHeightScale: Double { min(1.35, max(0.7, keyboardScale ?? 0.92)) }
+    var keyCornerRadius: Double { min(16, max(2, keyRadius ?? 9)) }
+    var intensity: Double { min(1.4, max(0.4, colorIntensity ?? 1.0)) }
+    var animations: Bool { animationsEnabled ?? true }
 }
 
 struct CompletionItem: Identifiable, Decodable {

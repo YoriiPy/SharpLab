@@ -1,5 +1,11 @@
 # SharpLab changelog
 
+## 5.0.0
+- Landscape IDE: one-line compact top bar, deduped breadcrumbs, thin error chip, focus mode with floating Run/Console, split code+console panel, smaller IntelliSense.
+- Custom colorful C# keyboard replacing system keyboard: symbol strip, EN/RU/123, shift, Tab, snippets, space-swipe cursor, long-press symbols and delete-word, arrows, hide, Run, Enter; press animation and haptics.
+- 16 themes gallery with preview (Rider, VS Code, VS Light, Solarized, Monokai, Dracula, Nord, One Dark, GitHub, SharpLab Neon/Ocean/Sunset/Forest/Mono) applied to editor tokens, keyboard, panels.
+- Beauty settings: keyboard height, key radius, color intensity, animations.
+
 ## 4.6.0
 - Project templates: EnemyAI (enum + switch brain) and Shop (Dictionary prices + input).
 

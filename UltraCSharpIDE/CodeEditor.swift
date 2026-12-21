@@ -22,6 +22,15 @@ struct CodeEditor: UIViewRepresentable {
     var dark: Bool
     var lineWrap: Bool
     var errorRanges: [(Int, Int, Bool)] = []
+    var theme: IDETheme = IDETheme.all[0]
+    var customKeyboard: Bool = true
+    var keyboardScale: Double = 0.92
+    var keyRadius: Double = 9
+    var intensity: Double = 1.0
+    var animations: Bool = true
+    var onRun: () -> Void = {}
+    var onConsole: () -> Void = {}
+    var landscape: Bool = false
     var onTextChanged: () -> Void
     var onCursorChanged: () -> Void = {}
     var onQuickInfo: (Int) -> Void = { _ in }
@@ -32,9 +41,9 @@ struct CodeEditor: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
         view.delegate = context.coordinator
-        view.backgroundColor = dark ? UIColor(red: 0.05, green: 0.06, blue: 0.09, alpha: 1) : .systemBackground
-        view.textColor = dark ? .white : .black
-        view.tintColor = .systemGreen
+        view.backgroundColor = theme.bg.ui
+        view.textColor = theme.base.ui
+        view.tintColor = theme.accent.ui
         view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         view.autocapitalizationType = .none
         view.autocorrectionType = .no
@@ -43,7 +52,8 @@ struct CodeEditor: UIViewRepresentable {
         view.smartDashesType = .no
         view.smartInsertDeleteType = .no
         view.textContainerInset = UIEdgeInsets(top: 12, left: 44, bottom: 80, right: 8)
-        view.inputAccessoryView = context.coordinator.makeAccessory()
+        context.coordinator.textView = view
+        context.coordinator.installKeyboard(in: view)
         let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPressed(_:)))
         longPress.minimumPressDuration = 0.55
         longPress.delegate = context.coordinator
@@ -62,7 +72,11 @@ struct CodeEditor: UIViewRepresentable {
             context.coordinator.highlight(view)
         }
         view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        view.backgroundColor = dark ? UIColor(red: 0.05, green: 0.06, blue: 0.09, alpha: 1) : .systemBackground
+        view.backgroundColor = theme.bg.ui
+        view.textColor = theme.base.ui
+        view.tintColor = theme.accent.ui
+        context.coordinator.textView = view
+        context.coordinator.installKeyboard(in: view)
         view.textContainer.lineBreakMode = lineWrap ? .byWordWrapping : .byClipping
         view.textContainer.widthTracksTextView = lineWrap
         if let command {
@@ -75,6 +89,8 @@ struct CodeEditor: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: CodeEditor
+        weak var textView: UITextView?
+        private var keyboardSignature = ""
         private var highlightWork: DispatchWorkItem?
         private static var regexCache: [String: NSRegularExpression] = [:]
         init(_ parent: CodeEditor) { self.parent = parent }
@@ -333,6 +349,92 @@ struct CodeEditor: UIViewRepresentable {
             view.scrollRangeToVisible(view.selectedRange)
         }
 
+        func installKeyboard(in view: UITextView) {
+            let signature = "\(parent.customKeyboard)|\(parent.theme.name)|\(parent.keyboardScale)|\(parent.keyRadius)|\(parent.intensity)|\(parent.animations)|\(parent.landscape)"
+            guard signature != keyboardSignature else { return }
+            keyboardSignature = signature
+            if parent.customKeyboard {
+                view.inputView = SharpKeyboardView(
+                    theme: parent.theme,
+                    scale: parent.keyboardScale,
+                    radius: parent.keyRadius,
+                    intensity: parent.intensity,
+                    animations: parent.animations,
+                    landscape: parent.landscape,
+                    onInsert: { [weak self] text in self?.keyboardInsert(text) },
+                    onDelete: { [weak self] in self?.keyboardDelete() },
+                    onDeleteWord: { [weak self] in self?.keyboardDeleteWord() },
+                    onMove: { [weak self] dx, dy in self?.keyboardMove(dx: dx, dy: dy) },
+                    onHide: { [weak self] in self?.textView?.resignFirstResponder() },
+                    onRun: { [weak self] in self?.parent.onRun() }
+                )
+                view.inputAccessoryView = nil
+            } else {
+                view.inputView = nil
+                view.inputAccessoryView = makeAccessory()
+            }
+            if view.isFirstResponder {
+                view.reloadInputViews()
+            }
+        }
+
+        private func keyboardInsert(_ text: String) {
+            guard let view = textView else { return }
+            if text == "\n" {
+                _ = textView(view, shouldChangeTextIn: view.selectedRange, replacementText: "\n")
+                return
+            }
+            if ["{}", "()", "[]", "<>"].contains(text) {
+                view.insertText(text)
+                move(view, offset: -1)
+                return
+            }
+            // Route single chars through shouldChange for auto-pairing.
+            if text.count == 1, ["{", "(", "[", "\""].contains(text) {
+                if textView(view, shouldChangeTextIn: view.selectedRange, replacementText: text) {
+                    view.insertText(text)
+                }
+                return
+            }
+            view.insertText(text)
+        }
+
+        private func keyboardDelete() {
+            textView?.deleteBackward()
+        }
+
+        private func keyboardDeleteWord() {
+            guard let view = textView else { return }
+            let ns = view.text as NSString
+            var location = min(view.selectedRange.location, ns.length)
+            if view.selectedRange.length > 0 {
+                view.deleteBackward()
+                return
+            }
+            while location > 0 {
+                let ch = ns.substring(with: NSRange(location: location - 1, length: 1))
+                if ch == " " || ch == "\n" || ch == "." || ch == ";" { break }
+                location -= 1
+            }
+            let length = view.selectedRange.location - location
+            if length > 0 {
+                view.selectedRange = NSRange(location: location, length: length)
+                view.deleteBackward()
+            } else {
+                view.deleteBackward()
+            }
+        }
+
+        private func keyboardMove(dx: Int, dy: Int) {
+            guard let view = textView else { return }
+            if dy != 0 {
+                moveLine(view, direction: dy)
+            } else if dx != 0 {
+                move(view, offset: dx)
+            }
+            view.scrollRangeToVisible(view.selectedRange)
+        }
+
         func makeAccessory() -> UIView {
             let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 44))
             scroll.backgroundColor = UIColor.secondarySystemBackground
@@ -386,9 +488,12 @@ struct CodeEditor: UIViewRepresentable {
 
         func highlight(_ view: UITextView) {
             let selected = view.selectedRange
-            let dark = parent.dark
-            func c(_ r: Double, _ g: Double, _ b: Double) -> UIColor { UIColor(red: r, green: g, blue: b, alpha: 1) }
-            let base = dark ? c(0.85, 0.87, 0.92) : c(0.12, 0.13, 0.18)
+            let theme = parent.theme
+            func col(_ value: RGB) -> UIColor {
+                if parent.intensity >= 1 { return value.ui }
+                return value.mixed(with: theme.base, amount: 1 - parent.intensity).ui
+            }
+            let base = theme.base.ui
             let attributed = NSMutableAttributedString(
                 string: view.text,
                 attributes: [
@@ -405,39 +510,39 @@ struct CodeEditor: UIViewRepresentable {
             // Token layers, broad first, specific later. Strings/comments last.
             let layers: [(String, UIColor, Bool)] = [
                 // punctuation
-                (#"[\{\}\(\)\[\];,\.]"#, dark ? c(0.55,0.58,0.66) : c(0.42,0.45,0.52), false),
+                (#"[\{\}\(\)\[\];,\.]"#, col(theme.comment), false),
                 // operators
-                (#"\+\+|--|=>|==|!=|<=|>=|&&|\|\||\?\?|[+\-*/%=<>!&|?:]"#, dark ? c(0.45,0.85,0.95) : c(0.0,0.45,0.65), false),
+                (#"\+\+|--|=>|==|!=|<=|>=|&&|\|\||\?\?|[+\-*/%=<>!&|?:]"#, col(theme.op), false),
                 // local variables / parameters (camelCase identifiers)
-                (#"\b[a-z_][A-Za-z0-9_]*\b"#, dark ? c(0.78,0.85,1.0) : c(0.10,0.25,0.65), false),
+                (#"\b[a-z_][A-Za-z0-9_]*\b"#, col(theme.property), false),
                 // properties / fields after dot
-                (#"(?<=\.)[A-Z][A-Za-z0-9_]*"#, dark ? c(0.55,0.95,0.75) : c(0.0,0.55,0.35), false),
+                (#"(?<=\.)[A-Z][A-Za-z0-9_]*"#, col(theme.property), false),
                 // types / classes / interfaces (PascalCase)
-                (#"\b[A-Z][A-Za-z0-9_]*\b"#, dark ? c(0.35,0.90,0.80) : c(0.0,0.50,0.50), true),
+                (#"\b[A-Z][A-Za-z0-9_]*\b"#, col(theme.type), true),
                 // method calls and declarations
-                (#"\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\()"#, dark ? c(1.0,0.85,0.45) : c(0.65,0.42,0.0), true),
+                (#"\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\()"#, col(theme.method), true),
                 // builtin types
-                (#"\b(int|string|bool|double|float|long|short|byte|char|decimal|object|dynamic|uint|ulong|void|var)\b"#, dark ? c(0.30,0.80,1.0) : c(0.0,0.35,0.85), true),
+                (#"\b(int|string|bool|double|float|long|short|byte|char|decimal|object|dynamic|uint|ulong|void|var)\b"#, col(theme.type), true),
                 // keywords
-                (#"\b(using|namespace|class|struct|interface|enum|record|static|public|private|protected|internal|sealed|abstract|virtual|override|readonly|const|return|if|else|for|foreach|while|do|new|async|await|try|catch|finally|throw|switch|case|default|break|continue|true|false|null|this|base|in|is|as|out|ref|params|get|set|init|event|delegate|operator|implicit|explicit|unchecked|checked|unsafe|lock|yield|when|where)\b"#, dark ? c(0.78,0.55,1.0) : c(0.50,0.10,0.85), true),
+                (#"\b(using|namespace|class|struct|interface|enum|record|static|public|private|protected|internal|sealed|abstract|virtual|override|readonly|const|return|if|else|for|foreach|while|do|new|async|await|try|catch|finally|throw|switch|case|default|break|continue|true|false|null|this|base|in|is|as|out|ref|params|get|set|init|event|delegate|operator|implicit|explicit|unchecked|checked|unsafe|lock|yield|when|where)\b"#, col(theme.keyword), true),
                 // namespace / using names
-                (#"(?<=using )[A-Za-z0-9_.]+"#, dark ? c(0.45,0.90,0.85) : c(0.0,0.55,0.50), false),
-                (#"(?<=namespace )[A-Za-z0-9_.]+"#, dark ? c(0.45,0.90,0.85) : c(0.0,0.55,0.50), true),
+                (#"(?<=using )[A-Za-z0-9_.]+"#, col(theme.type), false),
+                (#"(?<=namespace )[A-Za-z0-9_.]+"#, col(theme.type), true),
                 // attributes
-                (#"\[[A-Z][A-Za-z0-9_]*(\([^\]]*\))?\]"#, dark ? c(1.0,0.65,0.85) : c(0.80,0.15,0.45), false),
+                (#"\[[A-Z][A-Za-z0-9_]*(\([^\]]*\))?\]"#, col(theme.property), false),
                 // numbers
-                (#"\b\d[\d_]*(\.\d+)?([eE][+-]?\d+)?[fFdDmMuUlL]*\b|\b0[xX][0-9a-fA-F_]+\b"#, dark ? c(1.0,0.70,0.40) : c(0.85,0.40,0.0), false),
+                (#"\b\d[\d_]*(\.\d+)?([eE][+-]?\d+)?[fFdDmMuUlL]*\b|\b0[xX][0-9a-fA-F_]+\b"#, col(theme.number), false),
                 // char literals
-                (#"'(\\.|[^'\\])'"#, dark ? c(1.0,0.60,0.50) : c(0.85,0.25,0.10), false),
+                (#"'(\\.|[^'\\])'"#, col(theme.string), false),
                 // strings (incl. interpolated/verbatim prefixes)
-                (#"[$@]*\"([^\"\\]|\\.)*\""#, dark ? c(0.65,0.95,0.55) : c(0.10,0.55,0.10), false),
+                (#"[$@]*\"([^\"\\]|\\.)*\""#, col(theme.string), false),
                 // interpolation holes inside strings
-                (#"\{[^{}]+\}"#, dark ? c(1.0,0.85,0.45) : c(0.65,0.42,0.0), true),
+                (#"\{[^{}]+\}"#, col(theme.method), true),
                 // preprocessor
-                (#"^\s*#(if|else|endif|region|endregion|define|undef|pragma|nullable).*$"#, dark ? c(0.60,0.60,0.70) : c(0.45,0.45,0.55), false),
+                (#"^\s*#(if|else|endif|region|endregion|define|undef|pragma|nullable).*$"#, col(theme.comment), false),
                 // comments last so nothing inside is recolored
-                (#"//.*$"#, dark ? c(0.45,0.55,0.45) : c(0.35,0.50,0.35), false),
-                (#"/\*[\s\S]*?\*/"#, dark ? c(0.45,0.55,0.45) : c(0.35,0.50,0.35), false)
+                (#"//.*$"#, col(theme.comment), false),
+                (#"/\*[\s\S]*?\*/"#, col(theme.comment), false)
             ]
             for (pattern, color, bold) in layers {
                 let regex: NSRegularExpression
@@ -497,5 +602,330 @@ struct CodeEditor: UIViewRepresentable {
             view.selectedRange = selected
             view.contentOffset = offset
         }
+    }
+}
+
+// MARK: - SharpLab custom C# keyboard
+
+final class SharpKeyboardView: UIView {
+    enum Mode { case en, ru, symbols }
+    enum Kind { case letter, symbol, bracket, oper, action, danger, accent, mode }
+
+    private let theme: IDETheme
+    private let scale: Double
+    private let radius: Double
+    private let intensity: Double
+    private let animations: Bool
+    private let landscape: Bool
+    private let onInsert: (String) -> Void
+    private let onDelete: () -> Void
+    private let onDeleteWord: () -> Void
+    private let onMove: (Int, Int) -> Void
+    private let onHide: () -> Void
+    private let onRun: () -> Void
+
+    private var mode: Mode = .en
+    private var shifted = false
+    private var snippetIndex = 0
+    private let stack = UIStackView()
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+    private var rowHeight: CGFloat { CGFloat((landscape ? 31.0 : 41.0) * scale) }
+    private var stripHeight: CGFloat { CGFloat((landscape ? 27.0 : 34.0) * scale) }
+
+    init(theme: IDETheme, scale: Double, radius: Double, intensity: Double, animations: Bool, landscape: Bool,
+         onInsert: @escaping (String) -> Void, onDelete: @escaping () -> Void, onDeleteWord: @escaping () -> Void,
+         onMove: @escaping (Int, Int) -> Void, onHide: @escaping () -> Void, onRun: @escaping () -> Void) {
+        self.theme = theme
+        self.scale = scale
+        self.radius = radius
+        self.intensity = intensity
+        self.animations = animations
+        self.landscape = landscape
+        self.onInsert = onInsert
+        self.onDelete = onDelete
+        self.onDeleteWord = onDeleteWord
+        self.onMove = onMove
+        self.onHide = onHide
+        self.onRun = onRun
+        let height = stripHeight + rowHeight * 4 + 5 * 5 + 12
+        super.init(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: height))
+        autoresizingMask = [.flexibleWidth]
+        backgroundColor = theme.panel.mixed(with: theme.bg, amount: 0.35).ui
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.35
+        layer.shadowRadius = 10
+        layer.shadowOffset = CGSize(width: 0, height: -3)
+        stack.axis = .vertical
+        stack.spacing = 5
+        stack.distribution = .fill
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            stack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -6)
+        ])
+        rebuild()
+        haptic.prepare()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: stripHeight + rowHeight * 4 + 37)
+    }
+
+    private func color(_ kind: Kind) -> UIColor {
+        let base: RGB
+        switch kind {
+        case .letter: base = theme.panel.mixed(with: theme.base, amount: theme.dark ? 0.10 : 0.04)
+        case .symbol: base = theme.op.mixed(with: theme.panel, amount: 0.72)
+        case .bracket: base = theme.accent.mixed(with: theme.panel, amount: 0.68)
+        case .oper: base = theme.number.mixed(with: theme.panel, amount: 0.72)
+        case .action: base = theme.panel.mixed(with: theme.base, amount: 0.16)
+        case .danger: base = RGB(0xFF453A).mixed(with: theme.panel, amount: 0.68)
+        case .accent: base = theme.accent
+        case .mode: base = theme.keyword.mixed(with: theme.panel, amount: 0.62)
+        }
+        if intensity < 1 {
+            return base.mixed(with: theme.panel, amount: (1 - intensity) * 0.7).ui
+        }
+        return base.ui
+    }
+
+    private func titleColor(_ kind: Kind) -> UIColor {
+        switch kind {
+        case .accent: return theme.dark ? UIColor.black.withAlphaComponent(0.85) : .white
+        case .symbol: return theme.op.ui
+        case .bracket: return theme.accent.ui
+        case .oper: return theme.number.ui
+        case .danger: return RGB(0xFF6B61).ui
+        case .mode: return theme.keyword.ui
+        default: return theme.base.ui
+        }
+    }
+
+    private func makeKey(_ title: String, kind: Kind, weight: CGFloat = 1, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .custom)
+        button.setTitle(title, for: .normal)
+        button.setTitleColor(titleColor(kind), for: .normal)
+        button.titleLabel?.font = UIFont.monospacedSystemFont(ofSize: landscape ? 14 : 16, weight: kind == .letter ? .medium : .semibold)
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.6
+        button.backgroundColor = color(kind)
+        button.layer.cornerRadius = CGFloat(radius)
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = theme.dark ? 0.35 : 0.18
+        button.layer.shadowRadius = 2
+        button.layer.shadowOffset = CGSize(width: 0, height: 1.5)
+        button.accessibilityLabel = title
+        button.tag = Int(weight * 100)
+        button.addAction(UIAction { [weak self, weak button] _ in
+            guard let self else { return }
+            self.haptic.impactOccurred(intensity: 0.55)
+            if self.animations, let button {
+                UIView.animate(withDuration: 0.07, animations: {
+                    button.transform = CGAffineTransform(scaleX: 0.93, y: 0.90)
+                    button.alpha = 0.82
+                }) { _ in
+                    UIView.animate(withDuration: 0.13, delay: 0, usingSpringWithDamping: 0.55, initialSpringVelocity: 0.6) {
+                        button.transform = .identity
+                        button.alpha = 1
+                    }
+                }
+            }
+            action()
+        }, for: .touchUpInside)
+        return button
+    }
+
+    private func row(_ keys: [UIButton], height: CGFloat) -> UIStackView {
+        let row = UIStackView(arrangedSubviews: keys)
+        row.axis = .horizontal
+        row.spacing = 5
+        row.distribution = .fill
+        row.heightAnchor.constraint(equalToConstant: height).isActive = true
+        for key in keys {
+            let weight = CGFloat(key.tag) / 100.0
+            if weight != 1, let first = keys.first, key !== first {
+                key.widthAnchor.constraint(equalTo: first.widthAnchor, multiplier: weight).isActive = true
+            }
+        }
+        return row
+    }
+
+    private func letterRow(_ letters: String, extra: [UIButton] = []) -> UIStackView {
+        var keys: [UIButton] = []
+        for ch in letters {
+            let raw = String(ch)
+            let title = shifted ? raw.uppercased() : raw
+            let key = makeKey(title, kind: .letter) { [weak self] in
+                guard let self else { return }
+                self.onInsert(self.shifted ? raw.uppercased() : raw)
+                if self.shifted {
+                    self.shifted = false
+                    self.rebuild()
+                }
+            }
+            let long = UILongPressGestureRecognizer(target: self, action: #selector(letterLongPressed(_:)))
+            long.minimumPressDuration = 0.38
+            key.accessibilityIdentifier = raw
+            key.addGestureRecognizer(long)
+            keys.append(key)
+        }
+        keys.append(contentsOf: extra)
+        return row(keys, height: rowHeight)
+    }
+
+    @objc private func letterLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, let raw = recognizer.view?.accessibilityIdentifier else { return }
+        haptic.impactOccurred(intensity: 0.9)
+        let alternates: [String: String] = ["a": "@", "s": "$", "d": "#", "f": "%", "g": "&", "h": "*", "j": "_", "k": "-", "l": "+", "q": "!", "w": "?", "e": "=", "r": "|", "t": "~", "y": "^", "u": "(", "i": ")", "o": "[", "p": "]", "z": "<", "x": ">", "c": "{", "v": "}", "b": "/", "n": "\\", "m": ":"]
+        onInsert(alternates[raw] ?? raw.uppercased())
+    }
+
+    private func symbolStrip() -> UIStackView {
+        let symbols: [(String, Kind, String)] = [
+            (";", .symbol, ";"), (".", .symbol, "."), (",", .symbol, ","),
+            ("{ }", .bracket, "{}"), ("( )", .bracket, "()"), ("[ ]", .bracket, "[]"),
+            ("=", .oper, "="), ("=>", .oper, "=>"), ("==", .oper, "=="), ("!=", .oper, "!="),
+            ("&&", .oper, "&&"), ("||", .oper, "||"), ("!", .oper, "!"),
+            ("+", .oper, "+"), ("-", .oper, "-"), ("*", .oper, "*"), ("/", .oper, "/"),
+            ("_", .symbol, "_"), ("\"", .symbol, "\""), ("'", .symbol, "'"), (":", .symbol, ":")
+        ]
+        let keys = symbols.map { item in
+            makeKey(item.0, kind: item.1) { [weak self] in self?.onInsert(item.2) }
+        }
+        return row(keys, height: stripHeight)
+    }
+
+    private func bottomRow() -> UIStackView {
+        let modeTitle: String
+        switch mode {
+        case .en: modeTitle = "RU"
+        case .ru: modeTitle = "123"
+        case .symbols: modeTitle = "EN"
+        }
+        let modeKey = makeKey(modeTitle, kind: .mode, weight: 1.15) { [weak self] in
+            guard let self else { return }
+            switch self.mode {
+            case .en: self.mode = .ru
+            case .ru: self.mode = .symbols
+            case .symbols: self.mode = .en
+            }
+            self.rebuild()
+        }
+        let tabKey = makeKey("Tab", kind: .action, weight: 1.1) { [weak self] in self?.onInsert("    ") }
+        let snippetKey = makeKey("✂", kind: .mode, weight: 0.9) { [weak self] in
+            guard let self else { return }
+            let snippets = ["Console.WriteLine();", "if () {\n    \n}", "for (int i = 0; i < 10; i++) {\n    \n}", "foreach (var item in items) {\n    \n}", "return;", "var "]
+            self.onInsert(snippets[self.snippetIndex % snippets.count])
+            self.snippetIndex += 1
+        }
+        snippetKey.accessibilityLabel = "Сниппет, каждое нажатие следующий"
+        let spaceKey = makeKey("пробел · свайп = курсор", kind: .letter, weight: landscape ? 4.2 : 2.6) { [weak self] in self?.onInsert(" ") }
+        spaceKey.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .medium)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(spacePanned(_:)))
+        spaceKey.addGestureRecognizer(pan)
+        let left = makeKey("←", kind: .action, weight: 0.85) { [weak self] in self?.onMove(-1, 0) }
+        let right = makeKey("→", kind: .action, weight: 0.85) { [weak self] in self?.onMove(1, 0) }
+        let up = makeKey("↑", kind: .action, weight: 0.85) { [weak self] in self?.onMove(0, -1) }
+        let down = makeKey("↓", kind: .action, weight: 0.85) { [weak self] in self?.onMove(0, 1) }
+        let hide = makeKey("⌨︎↓", kind: .action, weight: 0.95) { [weak self] in self?.onHide() }
+        let run = makeKey("▶ Run", kind: .accent, weight: 1.35) { [weak self] in self?.onRun() }
+        let enter = makeKey("⏎", kind: .accent, weight: 1.15) { [weak self] in self?.onInsert("\n") }
+        return row([modeKey, tabKey, snippetKey, spaceKey, left, right, up, down, hide, run, enter], height: rowHeight)
+    }
+
+    private var spaceAccumulator: CGFloat = 0
+    @objc private func spacePanned(_ recognizer: UIPanGestureRecognizer) {
+        let translation = recognizer.translation(in: self)
+        if recognizer.state == .began { spaceAccumulator = 0 }
+        let delta = translation.x - spaceAccumulator
+        let step: CGFloat = 11
+        if abs(delta) >= step {
+            let chars = Int(delta / step)
+            onMove(chars, 0)
+            spaceAccumulator += CGFloat(chars) * step
+            haptic.impactOccurred(intensity: 0.35)
+        }
+        if recognizer.state == .ended || recognizer.state == .cancelled {
+            spaceAccumulator = 0
+        }
+    }
+
+    private func rebuild() {
+        for view in stack.arrangedSubviews {
+            stack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        stack.addArrangedSubview(symbolStrip())
+        switch mode {
+        case .en:
+            stack.addArrangedSubview(letterRow("qwertyuiop"))
+            stack.addArrangedSubview(letterRow("asdfghjkl"))
+            let shift = makeKey(shifted ? "⇪" : "⇧", kind: shifted ? .accent : .action, weight: 1.35) { [weak self] in
+                self?.shifted.toggle()
+                self?.rebuild()
+            }
+            let back = backspaceKey()
+            stack.addArrangedSubview(row([shift] + letterButtons("zxcvbnm") + [back], height: rowHeight))
+        case .ru:
+            stack.addArrangedSubview(letterRow("йцукенгшщзх"))
+            stack.addArrangedSubview(letterRow("фывапролджэ"))
+            let shift = makeKey(shifted ? "⇪" : "⇧", kind: shifted ? .accent : .action, weight: 1.2) { [weak self] in
+                self?.shifted.toggle()
+                self?.rebuild()
+            }
+            stack.addArrangedSubview(row([shift] + letterButtons("ячсмитьбю") + [backspaceKey()], height: rowHeight))
+        case .symbols:
+            stack.addArrangedSubview(letterRow("1234567890"))
+            let row2 = ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"].map { symbol in
+                makeKey(symbol, kind: .symbol) { [weak self] in self?.onInsert(symbol) }
+            }
+            stack.addArrangedSubview(row(row2, height: rowHeight))
+            let row3 = ["-", "_", "=", "+", "[", "]", "{", "}", "|", "\\"].map { symbol in
+                makeKey(symbol, kind: .oper) { [weak self] in self?.onInsert(symbol) }
+            }
+            stack.addArrangedSubview(row(row3 + [backspaceKey()], height: rowHeight))
+        }
+        stack.addArrangedSubview(bottomRow())
+    }
+
+    private func letterButtons(_ letters: String) -> [UIButton] {
+        letters.map { ch in
+            let raw = String(ch)
+            let title = shifted ? raw.uppercased() : raw
+            let key = makeKey(title, kind: .letter) { [weak self] in
+                guard let self else { return }
+                self.onInsert(self.shifted ? raw.uppercased() : raw)
+                if self.shifted {
+                    self.shifted = false
+                    self.rebuild()
+                }
+            }
+            let long = UILongPressGestureRecognizer(target: self, action: #selector(letterLongPressed(_:)))
+            long.minimumPressDuration = 0.38
+            key.accessibilityIdentifier = raw
+            key.addGestureRecognizer(long)
+            return key
+        }
+    }
+
+    private func backspaceKey() -> UIButton {
+        let key = makeKey("⌫", kind: .danger, weight: 1.35) { [weak self] in self?.onDelete() }
+        let long = UILongPressGestureRecognizer(target: self, action: #selector(backspaceLongPressed(_:)))
+        long.minimumPressDuration = 0.42
+        key.addGestureRecognizer(long)
+        key.accessibilityLabel = "Стереть, долгое нажатие стирает слово"
+        return key
+    }
+
+    @objc private func backspaceLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        haptic.impactOccurred(intensity: 0.9)
+        onDeleteWord()
     }
 }
