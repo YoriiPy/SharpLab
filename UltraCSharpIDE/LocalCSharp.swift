@@ -1068,6 +1068,8 @@ enum LocalCSharp {
             ("LINQ цепочка", "using System; using System.Collections.Generic; using System.Linq; class P{static void Main(){var a=new List<int>{5,1,4,2,3}; var b=a.Where(x=>x>2).OrderBy(x=>x).ToList(); Console.WriteLine(string.Join(\",\", b)); Console.WriteLine(a.Skip(1).Take(2).Sum()); Console.WriteLine(a.FirstOrDefault(x=>x>10));}}", "3,4,5\n5\n"),
             ("Циклы без скобок", "using System; class P{static void Main(){int i=0; while(i<3) i++; Console.WriteLine(i); int s=0; for(int j=0;j<4;j++) s+=j; Console.WriteLine(s); foreach(var x in new int[]{1,2}) s+=x; Console.WriteLine(s);}}", "3\n6\n9"),
             ("Foreach словарь пара", "using System; using System.Collections.Generic; class P{static void Main(){var d=new Dictionary<string,int>{{\"a\",1},{\"b\",2}}; foreach(var pair in d){Console.WriteLine(pair.Key+\"=\"+pair.Value);}}}", "a=1\nb=2"),
+            ("Литералы чисел", "using System; class P{static void Main(){Console.WriteLine(0x10); Console.WriteLine(0b1010); Console.WriteLine(1_000_000); Console.WriteLine(1.5e3); Console.WriteLine(100L+1); Console.WriteLine(2.5m*2);}}", "16\n10\n1000000\n1500\n101\n5"),
+            ("Формат интерполяции", "using System; class P{static void Main(){double x=3.14159; Console.WriteLine($\"{x:F2}\"); Console.WriteLine($\"{0.5:P0}\"); Console.WriteLine($\"[{{}}]\"); Console.WriteLine(@\"C:\\temp\");}}", "3.14\n50%\n[{}]\nC:\\temp"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -3403,9 +3405,15 @@ private struct ExpressionParser {
             _ = match(")")
             return value
         }
-        if char == "$" {
-            position += 1
-            return parseString(interpolated: true)
+        if char == "$" || char == "@" {
+            var interpolated = false
+            var verbatim = false
+            while position < chars.count && (chars[position] == "$" || chars[position] == "@") {
+                if chars[position] == "$" { interpolated = true }
+                if chars[position] == "@" { verbatim = true }
+                position += 1
+            }
+            return parseString(interpolated: interpolated, verbatim: verbatim)
         }
         if char == "\"" {
             return parseString(interpolated: false)
@@ -3414,7 +3422,13 @@ private struct ExpressionParser {
             position += 1
             var value = ""
             while position < chars.count && chars[position] != "'" {
-                value.append(chars[position]); position += 1
+                if chars[position] == "\\" && position + 1 < chars.count {
+                    let next = chars[position + 1]
+                    value.append(next == "n" ? "\n" : next == "t" ? "\t" : next == "r" ? "\r" : next == "0" ? "\0" : next)
+                    position += 2
+                } else {
+                    value.append(chars[position]); position += 1
+                }
             }
             if position < chars.count { position += 1 }
             return .string(value)
@@ -3812,15 +3826,37 @@ private struct ExpressionParser {
         return arguments
     }
 
-    private mutating func parseString(interpolated: Bool) -> LocalValue {
+    private mutating func parseString(interpolated: Bool, verbatim: Bool = false) -> LocalValue {
         guard position < chars.count, chars[position] == "\"" else { return .string("") }
         position += 1
         var result = ""
         while position < chars.count {
             let char = chars[position]
-            if char == "\\" && position + 1 < chars.count {
+            if verbatim && char == "\"" && position + 1 < chars.count && chars[position + 1] == "\"" {
+                result.append("\"")
+                position += 2
+                continue
+            }
+            if !verbatim && char == "\\" && position + 1 < chars.count {
                 let next = chars[position + 1]
-                result.append(next == "n" ? "\n" : next == "t" ? "\t" : next)
+                if next == "u" && position + 5 < chars.count,
+                   let code = UInt32(String(chars[(position + 2)...(position + 5)]), radix: 16),
+                   let scalar = UnicodeScalar(code) {
+                    result.append(Character(scalar))
+                    position += 6
+                    continue
+                }
+                result.append(next == "n" ? "\n" : next == "t" ? "\t" : next == "r" ? "\r" : next == "0" ? "\0" : next)
+                position += 2
+                continue
+            }
+            if interpolated && char == "{" && position + 1 < chars.count && chars[position + 1] == "{" {
+                result.append("{")
+                position += 2
+                continue
+            }
+            if interpolated && char == "}" && position + 1 < chars.count && chars[position + 1] == "}" {
+                result.append("}")
                 position += 2
                 continue
             }
@@ -3834,9 +3870,31 @@ private struct ExpressionParser {
                     expr.append(chars[position]); position += 1
                 }
                 if position < chars.count { position += 1 }
-                var sub = ExpressionParser(text: expr, interpreter: interpreter, env: env, thisObject: thisObject)
-                result += sub.parseExpression().text
+                var format: String? = nil
+                var alignment: Int? = nil
+                var valueExpr = expr
+                if let colon = expr.firstIndex(of: ":") {
+                    format = String(expr[expr.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                    valueExpr = String(expr[..<colon])
+                }
+                if let comma = valueExpr.firstIndex(of: ",") {
+                    alignment = Int(String(valueExpr[valueExpr.index(after: comma)...]).trimmingCharacters(in: .whitespaces))
+                    valueExpr = String(valueExpr[..<comma])
+                }
+                var sub = ExpressionParser(text: valueExpr, interpreter: interpreter, env: env, thisObject: thisObject)
+                var rendered = sub.parseExpression().text
                 env = sub.env
+                if let format, let number = Double(rendered.replacingOccurrences(of: ",", with: ".")) {
+                    rendered = Self.formatNumber(number, format: format) ?? rendered
+                }
+                if let alignment {
+                    let width = abs(alignment)
+                    if rendered.count < width {
+                        let padding = String(repeating: " ", count: width - rendered.count)
+                        rendered = alignment > 0 ? padding + rendered : rendered + padding
+                    }
+                }
+                result += rendered
                 continue
             }
             if char == "\"" {
@@ -3849,18 +3907,82 @@ private struct ExpressionParser {
         return .string(result)
     }
 
+    private static func formatNumber(_ number: Double, format: String) -> String? {
+        let upper = format.uppercased()
+        if upper.hasPrefix("F"), let digits = Int(upper.dropFirst()) {
+            return String(format: "%.*f", digits, number)
+        }
+        if upper.hasPrefix("P"), let digits = Int(upper.dropFirst()) {
+            return String(format: "%.*f%%", digits, number * 100)
+        }
+        if upper.hasPrefix("N"), let digits = Int(upper.dropFirst()) {
+            return String(format: "%.*f", digits, number)
+        }
+        if upper.hasPrefix("X") {
+            return String(Int(number), radix: 16, uppercase: true)
+        }
+        if format.contains(".") {
+            let digits = format.split(separator: ".").last?.count ?? 0
+            return String(format: "%.*f", digits, number)
+        }
+        if format.allSatisfy({ $0 == "0" }) {
+            return String(format: "%0\(format.count)d", Int(number))
+        }
+        return nil
+    }
+
     private mutating func parseNumber() -> LocalValue {
+        if position + 1 < chars.count && chars[position] == "0" && (chars[position + 1] == "x" || chars[position + 1] == "X") {
+            position += 2
+            var text = ""
+            while position < chars.count && (chars[position].isHexDigit || chars[position] == "_") {
+                if chars[position] != "_" { text.append(chars[position]) }
+                position += 1
+            }
+            while position < chars.count && "uUlL".contains(chars[position]) { position += 1 }
+            return .int(Int(text, radix: 16) ?? 0)
+        }
+        if position + 1 < chars.count && chars[position] == "0" && (chars[position + 1] == "b" || chars[position + 1] == "B") {
+            position += 2
+            var text = ""
+            while position < chars.count && (chars[position] == "0" || chars[position] == "1" || chars[position] == "_") {
+                if chars[position] != "_" { text.append(chars[position]) }
+                position += 1
+            }
+            while position < chars.count && "uUlL".contains(chars[position]) { position += 1 }
+            return .int(Int(text, radix: 2) ?? 0)
+        }
         var text = ""
         var isDouble = false
         while position < chars.count && (chars[position].isNumber || chars[position] == "." || chars[position] == "_") {
-            if chars[position] == "." { isDouble = true }
+            if chars[position] == "." {
+                // 1.ToString() is a member access, not a fraction.
+                if position + 1 < chars.count && chars[position + 1].isLetter { break }
+                isDouble = true
+            }
             if chars[position] != "_" { text.append(chars[position]) }
             position += 1
         }
-        if position < chars.count && (chars[position] == "f" || chars[position] == "F" || chars[position] == "d" || chars[position] == "D") {
+        if position < chars.count && (chars[position] == "e" || chars[position] == "E") {
+            var lookahead = position + 1
+            if lookahead < chars.count && (chars[lookahead] == "+" || chars[lookahead] == "-") { lookahead += 1 }
+            if lookahead < chars.count && chars[lookahead].isNumber {
+                isDouble = true
+                text.append("e")
+                position += 1
+                if position < chars.count && (chars[position] == "+" || chars[position] == "-") {
+                    text.append(chars[position]); position += 1
+                }
+                while position < chars.count && chars[position].isNumber {
+                    text.append(chars[position]); position += 1
+                }
+            }
+        }
+        if position < chars.count && "fFdDmM".contains(chars[position]) {
             isDouble = true; position += 1
         }
-        return isDouble ? .double(Double(text) ?? 0) : .int(Int(text) ?? 0)
+        while position < chars.count && "uUlL".contains(chars[position]) { position += 1 }
+        return isDouble ? .double(Double(text) ?? 0) : .int(Int(text) ?? Int(Double(text) ?? 0))
     }
 
     private mutating func parseName() -> String {
