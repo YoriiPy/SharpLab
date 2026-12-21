@@ -10,6 +10,7 @@ enum BytecodeInstruction: Equatable {
     case pushDouble(Double)
     case pushBool(Bool)
     case loadVar(String)
+    case storeVar(String)
     case add, subtract, multiply, divide, modulo
     case negate, not
     case equal, notEqual, less, lessOrEqual, greater, greaterOrEqual
@@ -156,7 +157,8 @@ enum BytecodeCompiler {
 }
 
 enum BytecodeVM {
-    static func run(_ program: BytecodeProgram, variables: [String: Double]) -> Double? {
+    static func run(_ program: BytecodeProgram, variables input: [String: Double]) -> Double? {
+        var variables = input
         var stack: [Double] = []
         stack.reserveCapacity(program.instructions.count)
         for instruction in program.instructions {
@@ -164,6 +166,9 @@ enum BytecodeVM {
             case .pushInt(let value): stack.append(Double(value))
             case .pushDouble(let value): stack.append(value)
             case .pushBool(let value): stack.append(value ? 1 : 0)
+            case .storeVar(let name):
+                guard let value = stack.last else { return nil }
+                variables[name] = value
             case .loadVar(let name):
                 guard let value = variables[name] else { return nil }
                 stack.append(value)
