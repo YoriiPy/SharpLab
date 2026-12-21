@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.6.0
+- Tutor style metrics: deep nesting and magic numbers in conditions with guiding questions, no ready code.
+
 ## 5.5.0
 - Backend user process runs with real RyuJIT flags (ReadyToRun off, tiered compilation on, QuickJitForLoops), health version 5.5.0, JIT canary loop test in backend smoke.
 

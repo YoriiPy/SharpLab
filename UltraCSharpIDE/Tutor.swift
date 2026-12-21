@@ -276,6 +276,22 @@ enum TutorAI {
             issues.append("Метод \(longest.name) длиннее 35 строк — его трудно держать в голове.")
             hints.append("Длинный метод обычно делает несколько дел. Какое одно дело можно вынести?")
         }
+        var depth = 0
+        var maxDepth = 0
+        for line in lines {
+            depth += line.filter { $0 == "{" }.count
+            maxDepth = max(maxDepth, depth)
+            depth -= line.filter { $0 == "}" }.count
+        }
+        if maxDepth > 5 {
+            score -= 6
+            issues.append("Вложенность глубже пяти уровней — логику трудно читать.")
+            hints.append("Много ступеней сразу. Какое условие внешнее, а что можно вынести в метод или ранний return?")
+        }
+        if let regex = try? NSRegularExpression(pattern: #"\b(if|while)\s*\([^)]*\b\d{2,}\b"#),
+           regex.numberOfMatches(in: allText, range: NSRange(allText.startIndex..., in: allText)) >= 2 {
+            hints.append("В условиях есть магические числа. Дай им имена: const double AttackRange = 2; — код станет объяснять сам себя.")
+        }
         if hints.isEmpty {
             hints.append("Следующий шаг роста: вынеси повторяющуюся логику в метод или замени магические числа на enum.")
         }
