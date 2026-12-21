@@ -1015,6 +1015,9 @@ enum LocalCSharp {
             ("Expression-bodied метод и свойство", "using System; class Player{private int health=21; public int Health=>health; public int DoubleHealth()=>Health*2;} class P{static int Triple(int x)=>x*3; static void Main(){var p=new Player(); Console.WriteLine(p.DoubleHealth()); Console.WriteLine(Triple(7));}}", "42\n21"),
             ("Именованные аргументы", "using System; class P{static string Greet(string name=\"Гасан\", int level=1){return name+\" \"+level;} static int Move(int x,int y){return x*10+y;} static void Main(){Console.WriteLine(Greet(level:5)); Console.WriteLine(Move(y:2,x:1));}}", "Гасан 5\n12"),
             ("Именованный конструктор", "using System; class Player{public int Health; public Player(int health=100){Health=health;}} class P{static void Main(){var p=new Player(health:42); Console.WriteLine(p.Health);}}", "42"),
+            ("Префикс и постфикс", "using System; class P{static void Main(){int x=5; Console.WriteLine(x++); Console.WriteLine(x); Console.WriteLine(++x); Console.WriteLine(x--); Console.WriteLine(--x);}}", "5\n6\n7\n7\n5"),
+            ("Побитовые и сдвиги", "using System; class P{static void Main(){Console.WriteLine((1<<3)|2); Console.WriteLine(12&10); Console.WriteLine(12^10); Console.WriteLine(~0); Console.WriteLine(64>>2);}}", "10\n8\n6\n-1\n16"),
+            ("?. и ??=", "using System; class Player{public int Health=100;} class P{static void Main(){Player p=null; Console.WriteLine(p?.Health ?? -1); p ??= new Player(); Console.WriteLine(p?.Health); string name=null; name ??= \"Гасан\"; Console.WriteLine(name);}}", "-1\n100\nГасан"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1888,6 +1891,9 @@ final class LocalInterpreter {
         }
         if !expression.contains("\""), !expression.contains("."), !expression.contains("?"),
            !expression.contains("/"), !expression.contains("%"),
+           !expression.contains("++"), !expression.contains("--"),
+           !expression.contains("<<"), !expression.contains(">>"),
+           !expression.contains("^"), !expression.contains("~"),
            let program = BytecodeCompiler.compile(expression) {
             var variables: [String: Double] = [:]
             var complete = true
@@ -2668,11 +2674,11 @@ final class LocalInterpreter {
     }
 
     private func parseAssignment(_ statement: String) -> (target: String, expression: String)? {
-        for op in ["+=", "-=", "*=", "/=", "%="] where statement.contains(op) {
+        for op in ["??=", "+=", "-=", "*=", "/=", "%="] where statement.contains(op) {
             let parts = statement.components(separatedBy: op)
             guard parts.count == 2 else { continue }
             let target = parts[0].trimmingCharacters(in: .whitespaces)
-            return (target, "\(target) \(op.dropLast()) (\(parts[1]))")
+            return op == "??=" ? (target, "(\(target)) ?? (\(parts[1]))") : (target, "\(target) \(op.dropLast()) (\(parts[1]))")
         }
         if statement.hasSuffix("++") {
             let target = String(statement.dropLast(2)).trimmingCharacters(in: .whitespaces)
@@ -2844,6 +2850,7 @@ private struct ExpressionParser {
     private let interpreter: LocalInterpreter
     var env: [String: LocalValue]
     private let thisObject: LocalObject?
+    private var lastTarget: String?
 
     init(text: String, interpreter: LocalInterpreter, env: [String: LocalValue], thisObject: LocalObject?) {
         self.chars = Array(text)
@@ -2854,11 +2861,27 @@ private struct ExpressionParser {
 
     mutating func parseExpression() -> LocalValue {
         var condition = parseOr()
-        while position < chars.count && chars[position] == "." {
-            position += 1
+        while position < chars.count && (chars[position] == "." || (chars[position] == "?" && position + 1 < chars.count && chars[position + 1] == ".")) {
+            let nullConditional = chars[position] == "?"
+            position += nullConditional ? 2 : 1
             let member = parseName()
             var arguments: [LocalValue] = []
-            if match("(") { arguments = parseArguments() }
+            let hasCall = match("(")
+            if hasCall { arguments = parseArguments() }
+            if nullConditional, case .null = condition {
+                condition = .null
+                continue
+            }
+            if hasCall, case .object(let object) = condition {
+                interpreter.pushEnv(env)
+                condition = interpreter.callFunction(name: object.className + "." + member, arguments: arguments, thisObject: object)
+                interpreter.popEnv()
+                continue
+            }
+            if case .object(let object) = condition {
+                condition = interpreter.propertyValue(object, member) ?? object.fields[member] ?? .null
+                continue
+            }
             switch condition {
             case .array(let values):
                 switch member {
@@ -2949,27 +2972,75 @@ private struct ExpressionParser {
     }
 
     private mutating func parseAnd() -> LocalValue {
-        var left = parseComparison()
+        var left = parseBitOr()
         while match("&&") {
             if !left.truthy {
                 skipExpression(stopAtColon: false)
                 left = .bool(false)
             } else {
-                left = .bool(parseComparison().truthy)
+                left = .bool(parseBitOr().truthy)
             }
         }
         return left
     }
 
-    private mutating func parseComparison() -> LocalValue {
+    private mutating func parseBitOr() -> LocalValue {
+        var left = parseBitXor()
+        while true {
+            skipSpaces()
+            guard position < chars.count, chars[position] == "|",
+                  !(position + 1 < chars.count && chars[position + 1] == "|") else { break }
+            position += 1
+            let right = parseBitXor()
+            left = .int(safeInt(left) | safeInt(right))
+        }
+        return left
+    }
+
+    private mutating func parseBitXor() -> LocalValue {
+        var left = parseBitAnd()
+        while match("^") {
+            left = .int(safeInt(left) ^ safeInt(parseBitAnd()))
+        }
+        return left
+    }
+
+    private mutating func parseBitAnd() -> LocalValue {
+        var left = parseComparison()
+        while true {
+            skipSpaces()
+            guard position < chars.count, chars[position] == "&",
+                  !(position + 1 < chars.count && chars[position + 1] == "&") else { break }
+            position += 1
+            let right = parseComparison()
+            left = .int(safeInt(left) & safeInt(right))
+        }
+        return left
+    }
+
+    private mutating func parseShift() -> LocalValue {
         var left = parseAdd()
         while true {
-            if match("==") { left = .bool(equal(left, parseAdd())) }
-            else if match("!=") { left = .bool(!equal(left, parseAdd())) }
-            else if match(">=") { left = .bool(left.number >= parseAdd().number) }
-            else if match("<=") { left = .bool(left.number <= parseAdd().number) }
-            else if match(">") { left = .bool(left.number > parseAdd().number) }
-            else if match("<") { left = .bool(left.number < parseAdd().number) }
+            if match("<<") {
+                let count = safeInt(parseAdd()) & 31
+                left = .int(safeInt(left) << count)
+            } else if match(">>") {
+                let count = safeInt(parseAdd()) & 31
+                left = .int(safeInt(left) >> count)
+            } else { break }
+        }
+        return left
+    }
+
+    private mutating func parseComparison() -> LocalValue {
+        var left = parseShift()
+        while true {
+            if match("==") { left = .bool(equal(left, parseShift())) }
+            else if match("!=") { left = .bool(!equal(left, parseShift())) }
+            else if match(">=") { left = .bool(left.number >= parseShift().number) }
+            else if match("<=") { left = .bool(left.number <= parseShift().number) }
+            else if match(">") { left = .bool(left.number > parseShift().number) }
+            else if match("<") { left = .bool(left.number < parseShift().number) }
             else { break }
         }
         return left
@@ -3037,14 +3108,71 @@ private struct ExpressionParser {
         return left
     }
 
+    private mutating func readTarget(_ target: String) -> LocalValue {
+        let parts = target.split(separator: ".").map(String.init)
+        if parts.count == 2 {
+            if parts[0] == "this", let thisObject {
+                return interpreter.propertyValue(thisObject, parts[1]) ?? thisObject.fields[parts[1]] ?? .null
+            }
+            if let stored = env[parts[0]], case .object(let object) = stored {
+                return interpreter.propertyValue(object, parts[1]) ?? object.fields[parts[1]] ?? .null
+            }
+        }
+        if let value = env[target] { return value }
+        if let thisObject {
+            return interpreter.propertyValue(thisObject, target) ?? thisObject.fields[target] ?? .null
+        }
+        return .null
+    }
+
+    private mutating func writeTarget(_ target: String, _ value: LocalValue) {
+        let parts = target.split(separator: ".").map(String.init)
+        if parts.count == 2 {
+            if parts[0] == "this", let thisObject {
+                if !interpreter.assignProperty(thisObject, parts[1], value) { thisObject.fields[parts[1]] = value }
+                return
+            }
+            if let stored = env[parts[0]], case .object(let object) = stored {
+                if !interpreter.assignProperty(object, parts[1], value) { object.fields[parts[1]] = value }
+                return
+            }
+        }
+        if env[target] == nil, let thisObject, interpreter.assignProperty(thisObject, target, value) { return }
+        if env[target] == nil, let thisObject, thisObject.fields[target] != nil {
+            thisObject.fields[target] = value
+            return
+        }
+        env[target] = value
+    }
+
     private mutating func parseUnary() -> LocalValue {
+        if match("++") || match("--") {
+            // match() consumed one of them; determine by looking back.
+            let delta = position >= 2 && chars[position - 2] == "+" ? 1 : -1
+            skipSpaces()
+            let target = parseName()
+            let old = readTarget(target)
+            let newValue: LocalValue = isDouble(old) ? .double(old.number + Double(delta)) : .int(safeInt(old) &+ delta)
+            writeTarget(target, newValue)
+            return newValue
+        }
+        if match("~") { return .int(~safeInt(parseUnary())) }
         if match("!") { return .bool(!parseUnary().truthy) }
         if match("-") {
             let value = parseUnary()
             return isDouble(value) ? .double(-value.number) : .int(0 &- safeInt(value))
         }
         if match("+") { return parseUnary() }
-        return parsePrimary()
+        lastTarget = nil
+        let value = parsePrimary()
+        skipSpaces()
+        if let target = lastTarget, match("++") || match("--") {
+            let delta = position >= 2 && chars[position - 2] == "+" ? 1 : -1
+            let newValue: LocalValue = isDouble(value) ? .double(value.number + Double(delta)) : .int(safeInt(value) &+ delta)
+            writeTarget(target, newValue)
+            return value
+        }
+        return value
     }
 
     private mutating func parsePrimary() -> LocalValue {
@@ -3105,6 +3233,7 @@ private struct ExpressionParser {
         }
         if char.isLetter || char == "_" {
             let name = parseName()
+            lastTarget = name
             if name == "true" { return .bool(true) }
             if name == "false" { return .bool(false) }
             if name == "null" { return .null }
