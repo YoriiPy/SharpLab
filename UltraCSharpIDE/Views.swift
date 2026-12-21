@@ -102,7 +102,6 @@ struct SettingsView: View {
     @State private var status = "Не проверено"
     @State private var pairCode = ""
     @State private var selfTestResults: [(name: String, passed: Bool, output: String)] = []
-    @State private var docSearch = ""
 
     var body: some View {
         NavigationStack {
@@ -142,19 +141,19 @@ struct SettingsView: View {
                                 .foregroundStyle(result.passed ? .green : .red)
                             Text(result.name)
                             Spacer()
-                            Text(result.output).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(result.output).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
                         }
                     }
                 }
-                Section("Локальная документация") {
-                    TextField("Поиск документации", text: $docSearch).autocorrectionDisabled()
-                    ForEach(LocalCSharp.documentation.filter { docSearch.isEmpty || $0.title.localizedCaseInsensitiveContains(docSearch) || $0.text.localizedCaseInsensitiveContains(docSearch) }, id: \.title) { item in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title).font(.headline.monospaced())
-                            Text(item.signature).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            Text(item.text).font(.footnote)
-                        }
+                Section("Обучение") {
+                    NavigationLink {
+                        DocumentationView()
+                    } label: {
+                        Label("Локальная документация C#", systemImage: "book.fill")
                     }
+                    Text("Учебный ИИ живёт в редакторе: кнопка с мозгом анализирует стиль, ошибки и даёт мини-задачи без интернета.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Section("Roslyn-сервер") {
                     TextField("Адрес сервера", text: $store.settings.backendURL)
@@ -257,13 +256,30 @@ struct WorkspaceView: View {
     @State private var quickInfo = ""
     @State private var showingQuickInfo = false
     @State private var showOutline = false
+    @State private var showTutor = false
+    @State private var signatureHelp: String?
+    @State private var consoleTab = 0
 
     var body: some View {
         VStack(spacing: 0) {
             tabBar
             breadcrumbBar
-            if !completions.isEmpty && store.settings.completionEnabled {
-                completionBar
+            if let firstError = diagnostics.first(where: { $0.severity == "Error" }) {
+                Button { showTutor = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
+                        Text(TutorAI.explain(diagnostic: firstError))
+                            .font(.caption)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "brain.head.profile").foregroundStyle(.green)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+                .background(Color.orange.opacity(0.14))
             }
             ZStack(alignment: .topLeading) {
                 CodeEditor(
@@ -277,9 +293,34 @@ struct WorkspaceView: View {
                         guard let start = item.start, let length = item.length else { return nil }
                         return (start, length, item.severity == "Error")
                     },
-                    onTextChanged: scheduleAnalysis
+                    onTextChanged: scheduleAnalysis,
+                    onCursorChanged: updateLocalIntelliSense,
+                    onQuickInfo: { offset in
+                        cursor = offset
+                        quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: offset)
+                        showingQuickInfo = true
+                    }
                 )
                 lineNumbers
+                if store.settings.completionEnabled && (!completions.isEmpty || signatureHelp != nil) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let signatureHelp {
+                            Text(signatureHelp)
+                                .font(.caption.monospaced())
+                                .lineLimit(2)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        if !completions.isEmpty {
+                            completionPopup
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                }
             }
             bottomBar
         }
@@ -289,6 +330,7 @@ struct WorkspaceView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { showFiles = true } label: { Image(systemName: "folder") }.accessibilityLabel("Файлы проекта")
                 Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Поиск и навигация")
+                Button { showTutor = true } label: { Image(systemName: "brain.head.profile") }.accessibilityLabel("Учебный ИИ")
                 Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Отменить")
                 Button { command = .redo } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Повторить")
                 Button { command = .hideKeyboard } label: { Image(systemName: "keyboard.chevron.compact.down") }
@@ -310,6 +352,9 @@ struct WorkspaceView: View {
         .sheet(isPresented: $showConsole) { consoleSheet }
         .sheet(isPresented: $showSearch) { searchSheet }
         .sheet(isPresented: $showOutline) { outlineSheet }
+        .sheet(isPresented: $showTutor) {
+            TutorView(files: sourcePayloads(), currentText: text, diagnostics: diagnostics)
+        }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
                 urls.forEach { store.importFile(from: $0, into: project) }
@@ -391,35 +436,54 @@ struct WorkspaceView: View {
         .background(.bar)
     }
 
-    private var completionBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+    private var completionPopup: some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                ForEach(completions.prefix(30)) { item in
-                    Button { applyCompletion(item) } label: {
-                        HStack(spacing: 6) {
-                            Text(completionBadge(item.kind))
-                                .font(.caption2.weight(.black).monospaced())
-                                .foregroundStyle(.white)
-                                .frame(width: 20, height: 20)
-                                .background(completionColor(item.kind), in: RoundedRectangle(cornerRadius: 5))
-                            VStack(alignment: .leading, spacing: 1) {
-                            Text(item.displayText).font(.caption.weight(.bold)).lineLimit(1)
-                            if let detail = item.detail, !detail.isEmpty {
-                                Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "text.cursor").foregroundStyle(.green)
+                Text("Подсказки • локально, сразу").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                Spacer()
+                Text("\(completions.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            Divider()
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(completions.prefix(30).enumerated()), id: \.element.id) { index, item in
+                        Button { applyCompletion(item) } label: {
+                            HStack(spacing: 8) {
+                                Text(completionBadge(item.kind))
+                                    .font(.caption2.weight(.black).monospaced())
+                                    .foregroundStyle(.white)
+                                    .frame(width: 22, height: 22)
+                                    .background(completionColor(item.kind), in: RoundedRectangle(cornerRadius: 6))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.displayText).font(.subheadline.weight(.semibold).monospaced()).lineLimit(1)
+                                    if let detail = item.detail, !detail.isEmpty {
+                                        Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                                if index == 0 {
+                                    Text("первая").font(.caption2).foregroundStyle(.green)
+                                }
                             }
-                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(index == 0 ? Color.green.opacity(0.16) : Color.clear)
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 40)
                     }
-                    .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .frame(maxHeight: 252)
         }
-        .background(.ultraThinMaterial)
+        .frame(maxWidth: 380, alignment: .leading)
+        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.25)))
+        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
     }
 
     private func completionBadge(_ kind: String?) -> String {
@@ -433,6 +497,8 @@ struct WorkspaceView: View {
         case let k where k.contains("keyword"): return "K"
         case let k where k.contains("namespace"): return "N"
         case let k where k.contains("snippet"): return "S"
+        case let k where k.contains("variable"): return "V"
+        case let k where k.contains("local"): return "•"
         default: return "•"
         }
     }
@@ -445,6 +511,7 @@ struct WorkspaceView: View {
         case "K": return .purple
         case "N": return .blue
         case "S": return .pink
+        case "V": return .cyan
         default: return .gray
         }
     }
@@ -461,45 +528,77 @@ struct WorkspaceView: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button {
                 saveCurrent()
+                consoleTab = diagnostics.contains { $0.severity == "Error" } ? 1 : 0
                 showConsole = true
                 Task { await run() }
             } label: {
-                Label(running ? "Запуск…" : "Запустить", systemImage: "play.fill")
-                    .font(.headline)
+                Label(running ? "…" : "Run", systemImage: "play.fill")
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.small)
             .tint(.green)
             .disabled(running)
+            .accessibilityLabel("Запустить программу")
 
-            Button { showConsole = true } label: {
-                Label(diagnostics.isEmpty ? "Консоль" : "Консоль • \(diagnostics.count)", systemImage: "terminal")
+            Button { consoleTab = 0; showConsole = true } label: {
+                Label("Консоль", systemImage: "terminal")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
-            .tint(diagnostics.contains { $0.severity == "Error" } ? .red : .accentColor)
+            .controlSize(.small)
 
-            VStack(alignment: .leading, spacing: 1) {
+            Button { consoleTab = 1; showConsole = true } label: {
+                Text("✕\(diagnostics.filter { $0.severity == "Error" }.count) ⚠\(diagnostics.filter { $0.severity != "Error" }.count)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(diagnostics.contains { $0.severity == "Error" } ? .red : .secondary)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityLabel("Проблемы")
+
+            Button { showOutline = true } label: {
+                Image(systemName: "list.bullet.indent")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityLabel("Структура файла")
+
+            Button { showTutor = true } label: {
+                Image(systemName: "brain.head.profile")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(.green)
+            .accessibilityLabel("Учебный ИИ")
+
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
-                    Circle().fill(store.settings.offlineMode == true ? Color.orange : Color.green).frame(width: 7, height: 7)
-                    Text(status).font(.caption2).lineLimit(1)
+                    Circle().fill(store.settings.offlineMode == true ? Color.orange : Color.green).frame(width: 6, height: 6)
+                    Text(status).font(.caption2).lineLimit(1).truncationMode(.tail)
                 }
-                Button { showConsole = true } label: {
-                    Text("✕ \(diagnostics.filter { $0.severity == "Error" }.count)  ⚠ \(diagnostics.filter { $0.severity != "Error" }.count)")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(diagnostics.contains { $0.severity == "Error" } ? .red : .secondary)
-                }
-                .buttonStyle(.plain)
+                Text(store.settings.offlineMode == true ? "C# • UTF-8 • офлайн" : "C# • UTF-8 • онлайн")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 1) {
-                Text("Ln \(currentLine), Col \(currentColumn)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                Text(store.settings.offlineMode == true ? "C# • UTF-8 • офлайн" : "C# • UTF-8 • онлайн").font(.caption2).foregroundStyle(.secondary)
-            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+
+            Text("Ln \(currentLine):\(currentColumn)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .background(.bar)
     }
 
@@ -516,19 +615,42 @@ struct WorkspaceView: View {
         return (before.components(separatedBy: "\n").last as NSString?)?.length ?? 0
     }
 
-    private var outlineSymbols: [(name: String, line: Int, icon: String)] {
-        var result: [(String, Int, String)] = []
+    private var outlineSymbols: [(name: String, line: Int, icon: String, kind: String)] {
+        var result: [(String, Int, String, String)] = []
+        let declarationPattern = #"^\s*(?:public|private|protected|internal|static|sealed|abstract|partial|\s)*(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)"#
+        let methodPattern = #"^\s*(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)"#
+        let propertyPattern = #"^\s*(?:public|private|protected|internal|static|\s)*(?:int|double|float|bool|string|char|long|[A-Z][A-Za-z0-9_<>]*)\s+([A-Z][A-Za-z0-9_]*)\s*\{\s*(?:get|set)"#
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            for (keyword, icon) in [("class ", "c.square"), ("interface ", "i.square"), ("enum ", "e.square"), ("struct ", "s.square"), ("namespace ", "n.square")] {
-                if trimmed.contains(keyword), let name = trimmed.components(separatedBy: keyword).last?.split(separator: " ").first {
-                    result.append((String(name).trimmingCharacters(in: CharacterSet(charactersIn: "{:")), index + 1, icon))
+            if let regex = try? NSRegularExpression(pattern: declarationPattern),
+               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let kindRange = Range(match.range(at: 1), in: line),
+               let nameRange = Range(match.range(at: 2), in: line) {
+                let kind = String(line[kindRange])
+                let icon: String
+                switch kind {
+                case "namespace": icon = "n.square"
+                case "class": icon = "c.square"
+                case "interface": icon = "i.square"
+                case "enum": icon = "e.square"
+                case "struct": icon = "s.square"
+                default: icon = "r.square"
+                }
+                result.append((String(line[nameRange]), index + 1, icon, kind))
+                continue
+            }
+            if let regex = try? NSRegularExpression(pattern: methodPattern),
+               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let nameRange = Range(match.range(at: 1), in: line) {
+                let name = String(line[nameRange])
+                if !["if", "while", "for", "foreach", "switch", "catch"].contains(name) {
+                    result.append((name + "()", index + 1, "f.square", "method"))
+                    continue
                 }
             }
-            if trimmed.contains("("), trimmed.contains(")"), !trimmed.hasPrefix("if"), !trimmed.hasPrefix("while"), !trimmed.hasPrefix("for"),
-               let name = trimmed.components(separatedBy: "(").first?.split(separator: " ").last,
-               name.first?.isUppercase == true {
-                result.append((String(name) + "()", index + 1, "f.square"))
+            if let regex = try? NSRegularExpression(pattern: propertyPattern),
+               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let nameRange = Range(match.range(at: 1), in: line) {
+                result.append((String(line[nameRange]), index + 1, "p.square", "property"))
             }
         }
         return result
@@ -539,14 +661,14 @@ struct WorkspaceView: View {
             HStack(spacing: 4) {
                 Image(systemName: "folder.fill").foregroundStyle(.green)
                 Text(project.name).lineLimit(1)
-                Image(systemName: "chevron.right").font(.caption2)
-                Text(current?.relativePath ?? "—").lineLimit(1)
-                if let symbol = outlineSymbols.last(where: { $0.line <= currentLine }) {
-                    Image(systemName: "chevron.right").font(.caption2)
-                    Text(symbol.name).lineLimit(1).foregroundStyle(.green)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                Text(current?.name ?? "—").lineLimit(1)
+                ForEach(Array(breadcrumbChain.enumerated()), id: \.offset) { _, symbol in
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                    Text(symbol).lineLimit(1).foregroundStyle(.green)
                 }
                 Spacer()
-                Image(systemName: "list.bullet.indent")
+                Image(systemName: "list.bullet.indent").foregroundStyle(.secondary)
             }
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 10)
@@ -554,6 +676,16 @@ struct WorkspaceView: View {
         }
         .buttonStyle(.plain)
         .background(Color.secondary.opacity(0.08))
+    }
+
+    private var breadcrumbChain: [String] {
+        var chain: [String] = []
+        for kind in ["namespace", "class", "method"] {
+            if let symbol = outlineSymbols.last(where: { $0.kind == kind && $0.line <= currentLine }) {
+                chain.append(symbol.name.replacingOccurrences(of: "()", with: ""))
+            }
+        }
+        return chain
     }
 
     private var outlineSheet: some View {
@@ -620,6 +752,40 @@ struct WorkspaceView: View {
     private var consoleSheet: some View {
         NavigationStack {
             VStack(spacing: 10) {
+                Picker("Панель", selection: $consoleTab) {
+                    Text("Вывод").tag(0)
+                    Text("Проблемы (\(diagnostics.count))").tag(1)
+                }
+                .pickerStyle(.segmented)
+                if consoleTab == 1 {
+                    if diagnostics.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(.green)
+                            Text("Проблем нет").font(.headline)
+                            Text("Локальный анализ и Roslyn не нашли ошибок.").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        List(diagnostics) { item in
+                            Button {
+                                if let file = files.first(where: { $0.relativePath == item.path }) {
+                                    open(file)
+                                }
+                                showConsole = false
+                                command = .goToLine(item.line)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(item.severity) \(item.code ?? "") • \(item.path):\(item.line):\(item.column)")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(item.severity == "Error" ? .red : .orange)
+                                    Text(item.message).font(.caption)
+                                    Text(TutorAI.explain(diagnostic: item)).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .listStyle(.plain)
+                    }
+                } else {
                 ScrollView {
                     Text(console.isEmpty ? "Вывода нет." : console)
                         .font(.system(.footnote, design: .monospaced))
@@ -630,26 +796,7 @@ struct WorkspaceView: View {
                 .background(Color.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 14))
                 .foregroundStyle(.green)
 
-                if !diagnostics.isEmpty {
-                    List(diagnostics) { item in
-                        Button {
-                            if let file = files.first(where: { $0.relativePath == item.path }) {
-                                open(file)
-                            }
-                            showConsole = false
-                            command = .goToLine(item.line)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(item.severity) \(item.code ?? "") • \(item.path):\(item.line):\(item.column)")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(item.severity == "Error" ? .red : .orange)
-                                Text(item.message).font(.caption)
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 180)
                 }
-
                 TextField("Ввод программы, каждая строка отдельно", text: $stdin, axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
@@ -816,15 +963,20 @@ struct WorkspaceView: View {
         if let data = UserDefaults.standard.dictionary(forKey: sessionKey),
            let openPaths = data["open"] as? [String], !openPaths.isEmpty {
             openFiles = openPaths.compactMap { path in files.first { $0.relativePath == path } }
+            if files.contains(where: { $0.isCode }) {
+                openFiles.removeAll { !$0.isCode }
+            }
             stdin = data["stdin"] as? String ?? ""
             let currentPath = data["current"] as? String ?? ""
             let savedCursor = data["cursor"] as? Int ?? 0
-            if let file = openFiles.first(where: { $0.relativePath == currentPath }) ?? openFiles.first {
-                open(file, restoreCursor: savedCursor)
+            let savedCurrent = openFiles.first(where: { $0.relativePath == currentPath })
+            let mainFile = files.first(where: { $0.name == "Program.cs" }) ?? files.first(where: { $0.isCode })
+            if let file = (savedCurrent?.isCode == true ? savedCurrent : mainFile) ?? openFiles.first {
+                open(file, restoreCursor: savedCurrent?.isCode == true ? savedCursor : 0)
                 return
             }
         }
-        if let first = files.first(where: { $0.name == "Program.cs" }) ?? files.first {
+        if let first = files.first(where: { $0.name == "Program.cs" }) ?? files.first(where: { $0.isCode }) ?? files.first {
             open(first)
         }
     }
@@ -865,8 +1017,8 @@ struct WorkspaceView: View {
         store.write(text, to: current, in: project)
     }
 
-    private func sourcePayloads() -> [SourcePayload] {
-        saveCurrent()
+    private func sourcePayloads(saveCurrentFirst: Bool = true) -> [SourcePayload] {
+        if saveCurrentFirst { saveCurrent() }
         return files.filter(\.isCode).map { file in
             SourcePayload(path: file.relativePath, text: file == current ? text : store.read(file, in: project))
         }
@@ -880,6 +1032,8 @@ struct WorkspaceView: View {
             let payloads = sourcePayloads()
             diagnostics = LocalCSharp.diagnostics(files: payloads)
             completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
+            signatureHelp = LocalCSharp.signatureHelp(files: payloads, text: text, cursor: cursor)
+            TutorHistory.record(diagnostics: diagnostics)
         }
         analysisTask = Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -887,8 +1041,10 @@ struct WorkspaceView: View {
             let payloads = sourcePayloads()
             let cacheKey = payloads.map { $0.path + $0.text }.joined().hashValue ^ cursor
             if let cached = analyzeCache[cacheKey] {
-                diagnostics = cached.diagnostics
-                completions = cached.completions
+                let localDiagnostics = LocalCSharp.diagnostics(files: payloads)
+                let localCompletions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
+                diagnostics = mergeDiagnostics(local: localDiagnostics, server: cached.diagnostics)
+                completions = mergeCompletions(local: localCompletions, server: cached.completions)
                 status = "Кэш • мгновенно"
                 return
             }
@@ -908,8 +1064,10 @@ struct WorkspaceView: View {
             do {
                 let result = try await client.analyze(files: payloads, path: current.relativePath, position: cursor)
                 guard !Task.isCancelled, self.current?.relativePath == snapshotPath, self.text == snapshotText, self.cursor == snapshotCursor else { return }
-                diagnostics = result.diagnostics
-                completions = result.completions
+                let localDiagnostics = LocalCSharp.diagnostics(files: payloads)
+                let localCompletions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
+                diagnostics = mergeDiagnostics(local: localDiagnostics, server: result.diagnostics)
+                completions = mergeCompletions(local: localCompletions, server: result.completions)
                 if analyzeCache.count > 60 { analyzeCache.removeAll() }
                 analyzeCache[cacheKey] = (result.diagnostics, result.completions)
                 status = "Roslyn подключён • без JIT"
@@ -919,6 +1077,32 @@ struct WorkspaceView: View {
                 status = "Нет интернета • локальный анализ"
             }
         }
+    }
+
+    private func updateLocalIntelliSense() {
+        guard let current, current.isCode, store.settings.completionEnabled else { return }
+        let payloads = sourcePayloads(saveCurrentFirst: false)
+        completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
+        signatureHelp = LocalCSharp.signatureHelp(files: payloads, text: text, cursor: cursor)
+    }
+
+    private func mergeCompletions(local: [CompletionItem], server: [CompletionItem]) -> [CompletionItem] {
+        var seen = Set<String>()
+        var merged: [CompletionItem] = []
+        for item in local + server where seen.insert(item.displayText.lowercased()).inserted {
+            merged.append(item)
+        }
+        return merged
+    }
+
+    private func mergeDiagnostics(local: [DiagnosticItem], server: [DiagnosticItem]) -> [DiagnosticItem] {
+        var seen = Set<String>()
+        var merged: [DiagnosticItem] = []
+        for item in local + server {
+            let key = "\(item.path):\(item.line):\(item.code ?? item.message)"
+            if seen.insert(key).inserted { merged.append(item) }
+        }
+        return merged
     }
 
     private func currentWord() -> String {
@@ -936,7 +1120,9 @@ struct WorkspaceView: View {
         let start = max(0, safe - (word as NSString).length)
         let range = NSRange(location: start, length: safe - start)
         let updated = ns.replacingCharacters(in: range, with: item.insertText)
-        command = .replaceRange(updated, start + (item.insertText as NSString).length)
+        let insertLength = (item.insertText as NSString).length
+        let offset = item.cursorOffset ?? 0
+        command = .replaceRange(updated, max(start, start + insertLength + offset))
         completions = []
     }
 

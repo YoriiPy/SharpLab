@@ -32,6 +32,7 @@ struct CompletionItem: Identifiable, Decodable {
     let insertText: String
     let detail: String?
     let kind: String?
+    var cursorOffset: Int? = nil
 }
 
 struct DiagnosticItem: Identifiable, Decodable {

@@ -72,6 +72,9 @@ enum LocalCSharp {
     struct DocumentationItem { let title: String; let signature: String; let text: String }
     static let documentation: [DocumentationItem] = [
         DocumentationItem(title: "Console.WriteLine", signature: "void WriteLine(object value)", text: "Печатает значение и перевод строки. Пример: Console.WriteLine(\"Привет\");"),
+        DocumentationItem(title: "Console.Write", signature: "void Write(object value)", text: "Печатает значение без перевода строки. В конце оператора нужна точка с запятой."),
+        DocumentationItem(title: "Console.ReadKey", signature: "ConsoleKeyInfo ReadKey()", text: "Ждёт нажатия одной клавиши."),
+        DocumentationItem(title: "Console.Clear", signature: "void Clear()", text: "Очищает консоль."),
         DocumentationItem(title: "Console.ReadLine", signature: "string ReadLine()", text: "Читает строку ввода. Для числа: int.Parse(Console.ReadLine()!)."),
         DocumentationItem(title: "Math.Max", signature: "double Max(double a, double b)", text: "Возвращает большее из двух чисел."),
         DocumentationItem(title: "Math.Pow", signature: "double Pow(double x, double y)", text: "Возводит x в степень y."),
@@ -93,7 +96,6 @@ enum LocalCSharp {
         DocumentationItem(title: "class", signature: "class Player { public int Health { get; set; } }", text: "Класс описывает объект, его поля, свойства и методы."),
         DocumentationItem(title: "foreach", signature: "foreach (var item in items) { }", text: "Перебирает элементы массива, List, Dictionary и строки."),
         DocumentationItem(title: "switch", signature: "switch (x) { case 1: break; default: break; }", text: "Выбирает ветку по значению."),
-        DocumentationItem(title: "try/catch", signature: "try { } catch (Exception ex) { }", text: "Ловит исключение и не даёт программе упасть."),
         DocumentationItem(title: "List.Where", signature: "items.Where(x => x > 0)", text: "LINQ-фильтр по условию-лямбде."),
         DocumentationItem(title: "List.Select", signature: "items.Select(x => x * 2)", text: "LINQ-преобразование каждого элемента."),
         DocumentationItem(title: "Random.Next", signature: "int Next(int min, int max)", text: "Случайное целое от min до max, не включая max."),
@@ -101,94 +103,466 @@ enum LocalCSharp {
         DocumentationItem(title: "string.Contains", signature: "bool Contains(string value)", text: "Проверяет, есть ли подстрока."),
         DocumentationItem(title: "Dictionary", signature: "map[\"key\"] = value;", text: "Доступ к значению по ключу через квадратные скобки.")
     ]
-    static let members: [String: [String]] = [
-        "Console": ["WriteLine", "Write", "ReadLine", "ReadKey", "Clear", "ForegroundColor", "BackgroundColor", "ResetColor"],
-        "Math": ["Abs", "Max", "Min", "Pow", "Sqrt", "Round", "Floor", "Ceiling", "PI", "E"],
-        "Convert": ["ToInt32", "ToDouble", "ToString", "ToBoolean"],
-        "String": ["Empty", "IsNullOrEmpty", "IsNullOrWhiteSpace", "Format", "Join", "Concat"],
-        "DateTime": ["Now", "Today", "UtcNow"],
-        "Random": ["Next", "NextDouble"],
-        "string": ["Length", "Contains", "Replace", "ToUpper", "ToLower", "Trim", "Substring", "Split", "StartsWith", "EndsWith", "IndexOf"],
-        "List": ["Add", "Remove", "Contains", "Clear", "Count", "IndexOf", "Sort"],
-        "Dictionary": ["Add", "Remove", "ContainsKey", "ContainsValue", "Clear", "Count", "Keys", "Values"],
-        "HashSet": ["Add", "Remove", "Contains", "Clear", "Count"],
-        "Queue": ["Enqueue", "Dequeue", "Peek", "Clear", "Count"],
-        "Stack": ["Push", "Pop", "Peek", "Clear", "Count"],
-        "StringBuilder": ["Append", "AppendLine", "ToString", "Length"]
+    struct MemberInfo {
+        let name: String
+        let kind: String
+        let signature: String
+        let detail: String
+        init(_ name: String, _ kind: String, _ signature: String, _ detail: String) {
+            self.name = name; self.kind = kind; self.signature = signature; self.detail = detail
+        }
+    }
+
+    static let memberInfos: [String: [MemberInfo]] = [
+        "Console": [
+            MemberInfo("WriteLine", "method", "void WriteLine(object value)", "Печатает значение и перевод строки"),
+            MemberInfo("Write", "method", "void Write(object value)", "Печатает без перевода строки"),
+            MemberInfo("ReadLine", "method", "string ReadLine()", "Читает строку ввода"),
+            MemberInfo("ReadKey", "method", "ConsoleKeyInfo ReadKey()", "Ждёт одну клавишу"),
+            MemberInfo("Clear", "method", "void Clear()", "Очищает консоль"),
+            MemberInfo("ForegroundColor", "property", "ConsoleColor ForegroundColor { get; set; }", "Цвет текста консоли"),
+            MemberInfo("BackgroundColor", "property", "ConsoleColor BackgroundColor { get; set; }", "Цвет фона консоли"),
+            MemberInfo("ResetColor", "method", "void ResetColor()", "Сбрасывает цвета консоли")
+        ],
+        "Math": [
+            MemberInfo("Abs", "method", "double Abs(double value)", "Модуль числа"),
+            MemberInfo("Max", "method", "double Max(double a, double b)", "Большее из двух чисел"),
+            MemberInfo("Min", "method", "double Min(double a, double b)", "Меньшее из двух чисел"),
+            MemberInfo("Pow", "method", "double Pow(double x, double y)", "x в степени y"),
+            MemberInfo("Sqrt", "method", "double Sqrt(double value)", "Квадратный корень"),
+            MemberInfo("Round", "method", "double Round(double value)", "Округление до целого"),
+            MemberInfo("Floor", "method", "double Floor(double value)", "Округление вниз"),
+            MemberInfo("Ceiling", "method", "double Ceiling(double value)", "Округление вверх"),
+            MemberInfo("Clamp", "method", "double Clamp(double value, double min, double max)", "Ограничивает значение диапазоном"),
+            MemberInfo("Sign", "method", "int Sign(double value)", "Знак числа: -1, 0 или 1"),
+            MemberInfo("PI", "field", "double PI", "Число пи"),
+            MemberInfo("E", "field", "double E", "Число e")
+        ],
+        "Convert": [
+            MemberInfo("ToInt32", "method", "int ToInt32(object value)", "Преобразует в int"),
+            MemberInfo("ToDouble", "method", "double ToDouble(object value)", "Преобразует в double"),
+            MemberInfo("ToString", "method", "string ToString(object value)", "Преобразует в строку"),
+            MemberInfo("ToBoolean", "method", "bool ToBoolean(object value)", "Преобразует в bool")
+        ],
+        "String": [
+            MemberInfo("Empty", "field", "string Empty", "Пустая строка"),
+            MemberInfo("IsNullOrEmpty", "method", "bool IsNullOrEmpty(string value)", "Пустая строка или null?"),
+            MemberInfo("IsNullOrWhiteSpace", "method", "bool IsNullOrWhiteSpace(string value)", "Пустая строка или пробелы?"),
+            MemberInfo("Format", "method", "string Format(string format, object arg0)", "Форматирует строку с {0}"),
+            MemberInfo("Join", "method", "string Join(string separator, IEnumerable values)", "Склеивает элементы разделителем"),
+            MemberInfo("Concat", "method", "string Concat(object a, object b)", "Склеивает значения в строку")
+        ],
+        "DateTime": [
+            MemberInfo("Now", "property", "DateTime Now { get; }", "Текущие дата и время"),
+            MemberInfo("Today", "property", "DateTime Today { get; }", "Сегодняшняя дата"),
+            MemberInfo("UtcNow", "property", "DateTime UtcNow { get; }", "Текущее время UTC"),
+            MemberInfo("Year", "property", "int Year { get; }", "Год"),
+            MemberInfo("Month", "property", "int Month { get; }", "Месяц"),
+            MemberInfo("Day", "property", "int Day { get; }", "День месяца"),
+            MemberInfo("Hour", "property", "int Hour { get; }", "Час"),
+            MemberInfo("Minute", "property", "int Minute { get; }", "Минуты"),
+            MemberInfo("Second", "property", "int Second { get; }", "Секунды"),
+            MemberInfo("AddDays", "method", "DateTime AddDays(double days)", "Дата через N дней")
+        ],
+        "Random": [
+            MemberInfo("Next", "method", "int Next(int min, int max)", "Случайное целое от min до max, не включая max"),
+            MemberInfo("NextDouble", "method", "double NextDouble()", "Случайное double от 0 до 1"),
+            MemberInfo("Shared", "property", "Random Shared { get; }", "Общий генератор случайных чисел")
+        ],
+        "string": [
+            MemberInfo("Length", "property", "int Length { get; }", "Количество символов"),
+            MemberInfo("Contains", "method", "bool Contains(string value)", "Есть ли подстрока"),
+            MemberInfo("Replace", "method", "string Replace(string oldValue, string newValue)", "Заменяет подстроку"),
+            MemberInfo("ToUpper", "method", "string ToUpper()", "Все буквы заглавные"),
+            MemberInfo("ToLower", "method", "string ToLower()", "Все буквы строчные"),
+            MemberInfo("Trim", "method", "string Trim()", "Убирает пробелы по краям"),
+            MemberInfo("Substring", "method", "string Substring(int start, int length)", "Вырезает часть строки"),
+            MemberInfo("Split", "method", "string[] Split(char separator)", "Делит строку на части"),
+            MemberInfo("StartsWith", "method", "bool StartsWith(string value)", "Начинается ли с подстроки"),
+            MemberInfo("EndsWith", "method", "bool EndsWith(string value)", "Заканчивается ли подстрокой"),
+            MemberInfo("IndexOf", "method", "int IndexOf(string value)", "Позиция подстроки или -1"),
+            MemberInfo("PadLeft", "method", "string PadLeft(int width)", "Дополняет слева пробелами")
+        ],
+        "List": [
+            MemberInfo("Add", "method", "void Add(T item)", "Добавляет элемент в конец"),
+            MemberInfo("Remove", "method", "bool Remove(T item)", "Удаляет элемент, true если был"),
+            MemberInfo("RemoveAt", "method", "void RemoveAt(int index)", "Удаляет по индексу"),
+            MemberInfo("Insert", "method", "void Insert(int index, T item)", "Вставляет по индексу"),
+            MemberInfo("Contains", "method", "bool Contains(T item)", "Есть ли элемент"),
+            MemberInfo("Clear", "method", "void Clear()", "Очищает список"),
+            MemberInfo("Count", "property", "int Count { get; }", "Количество элементов"),
+            MemberInfo("IndexOf", "method", "int IndexOf(T item)", "Индекс элемента или -1"),
+            MemberInfo("Sort", "method", "void Sort()", "Сортирует список"),
+            MemberInfo("Reverse", "method", "void Reverse()", "Переворачивает список"),
+            MemberInfo("Where", "method", "IEnumerable<T> Where(Func<T,bool> predicate)", "LINQ-фильтр по условию"),
+            MemberInfo("Select", "method", "IEnumerable<TResult> Select(Func<T,TResult> selector)", "LINQ-преобразование элементов"),
+            MemberInfo("Sum", "method", "double Sum()", "Сумма элементов"),
+            MemberInfo("Any", "method", "bool Any()", "Есть ли хоть один элемент"),
+            MemberInfo("First", "method", "T First()", "Первый элемент")
+        ],
+        "Dictionary": [
+            MemberInfo("Add", "method", "void Add(TKey key, TValue value)", "Добавляет пару ключ-значение"),
+            MemberInfo("Remove", "method", "bool Remove(TKey key)", "Удаляет по ключу"),
+            MemberInfo("ContainsKey", "method", "bool ContainsKey(TKey key)", "Есть ли ключ"),
+            MemberInfo("ContainsValue", "method", "bool ContainsValue(TValue value)", "Есть ли значение"),
+            MemberInfo("Clear", "method", "void Clear()", "Очищает словарь"),
+            MemberInfo("Count", "property", "int Count { get; }", "Количество пар"),
+            MemberInfo("Keys", "property", "IEnumerable<TKey> Keys { get; }", "Все ключи"),
+            MemberInfo("Values", "property", "IEnumerable<TValue> Values { get; }", "Все значения")
+        ],
+        "HashSet": [
+            MemberInfo("Add", "method", "bool Add(T item)", "Добавляет уникальное значение"),
+            MemberInfo("Remove", "method", "bool Remove(T item)", "Удаляет значение"),
+            MemberInfo("Contains", "method", "bool Contains(T item)", "Есть ли значение"),
+            MemberInfo("Clear", "method", "void Clear()", "Очищает множество"),
+            MemberInfo("Count", "property", "int Count { get; }", "Количество значений")
+        ],
+        "Queue": [
+            MemberInfo("Enqueue", "method", "void Enqueue(T item)", "Добавляет в конец очереди"),
+            MemberInfo("Dequeue", "method", "T Dequeue()", "Забирает первый элемент"),
+            MemberInfo("Peek", "method", "T Peek()", "Смотрит первый элемент"),
+            MemberInfo("Clear", "method", "void Clear()", "Очищает очередь"),
+            MemberInfo("Count", "property", "int Count { get; }", "Количество элементов")
+        ],
+        "Stack": [
+            MemberInfo("Push", "method", "void Push(T item)", "Кладёт на верх стека"),
+            MemberInfo("Pop", "method", "T Pop()", "Забирает верхний элемент"),
+            MemberInfo("Peek", "method", "T Peek()", "Смотрит верхний элемент"),
+            MemberInfo("Clear", "method", "void Clear()", "Очищает стек"),
+            MemberInfo("Count", "property", "int Count { get; }", "Количество элементов")
+        ],
+        "StringBuilder": [
+            MemberInfo("Append", "method", "StringBuilder Append(object value)", "Добавляет текст"),
+            MemberInfo("AppendLine", "method", "StringBuilder AppendLine(string value)", "Добавляет текст и перевод строки"),
+            MemberInfo("ToString", "method", "string ToString()", "Готовая строка"),
+            MemberInfo("Length", "property", "int Length { get; }", "Длина собранного текста"),
+            MemberInfo("Clear", "method", "StringBuilder Clear()", "Очищает буфер")
+        ],
+        "int": [
+            MemberInfo("Parse", "method", "int Parse(string text)", "Разбирает число из строки, падает на буквах"),
+            MemberInfo("TryParse", "method", "bool TryParse(string text, out int result)", "Безопасный разбор числа"),
+            MemberInfo("MaxValue", "field", "int MaxValue", "Самое большое значение int"),
+            MemberInfo("MinValue", "field", "int MinValue", "Самое маленькое значение int"),
+            MemberInfo("ToString", "method", "string ToString()", "Число в строку")
+        ],
+        "double": [
+            MemberInfo("Parse", "method", "double Parse(string text)", "Разбирает дробное число"),
+            MemberInfo("TryParse", "method", "bool TryParse(string text, out double result)", "Безопасный разбор дробного числа"),
+            MemberInfo("ToString", "method", "string ToString()", "Число в строку")
+        ],
+        "bool": [
+            MemberInfo("Parse", "method", "bool Parse(string text)", "Разбирает True/False"),
+            MemberInfo("TryParse", "method", "bool TryParse(string text, out bool result)", "Безопасный разбор bool"),
+            MemberInfo("ToString", "method", "string ToString()", "True/False в строку")
+        ],
+        "Task": [
+            MemberInfo("Delay", "method", "Task Delay(int milliseconds)", "Пауза для await"),
+            MemberInfo("Run", "method", "Task Run(Action action)", "Запуск работы в фоне, полный вариант на сервере"),
+            MemberInfo("CompletedTask", "property", "Task CompletedTask { get; }", "Уже завершённая задача")
+        ],
+        "Thread": [
+            MemberInfo("Sleep", "method", "void Sleep(int milliseconds)", "Пауза потока в миллисекундах")
+        ],
+        "Environment": [
+            MemberInfo("NewLine", "property", "string NewLine { get; }", "Перевод строки для этой системы"),
+            MemberInfo("MachineName", "property", "string MachineName { get; }", "Имя компьютера, полный вариант на сервере")
+        ],
+        "Guid": [
+            MemberInfo("NewGuid", "method", "Guid NewGuid()", "Новый уникальный идентификатор"),
+            MemberInfo("Empty", "field", "Guid Empty", "Пустой Guid")
+        ],
+        "Array": [
+            MemberInfo("Length", "property", "int Length { get; }", "Количество элементов массива"),
+            MemberInfo("Sort", "method", "void Sort(Array array)", "Сортирует массив"),
+            MemberInfo("Reverse", "method", "void Reverse(Array array)", "Переворачивает массив"),
+            MemberInfo("IndexOf", "method", "int IndexOf(Array array, object value)", "Индекс значения или -1")
+        ]
     ]
+
+    private struct Candidate {
+        let display: String
+        let insert: String
+        let detail: String
+        let kind: String
+        var cursorOffset: Int? = nil
+        var boost: Int = 0
+    }
+
+    private static func memberCandidate(_ member: MemberInfo, boost: Int = 0) -> Candidate {
+        if member.kind == "method" {
+            return Candidate(display: member.name, insert: member.name + "()", detail: member.signature + " — " + member.detail, kind: "method", cursorOffset: -1, boost: boost)
+        }
+        return Candidate(display: member.name, insert: member.name, detail: member.signature + " — " + member.detail, kind: member.kind, boost: boost)
+    }
+
+    private static func declaredVariables(in prefix: String) -> [(name: String, type: String)] {
+        var result: [(String, String)] = []
+        var seen = Set<String>()
+        let patterns = [
+            #"\b(var|int|double|float|bool|string|char|long|short|byte|decimal|uint|ulong|[A-Z][A-Za-z0-9_]*(?:<[^;{}()]+>)?(?:\[\])?)\s+([a-z_][A-Za-z0-9_]*)\s*(?==|;|,|\))"#,
+            #"\(\s*(?:var|int|double|float|bool|string|char|[A-Z][A-Za-z0-9_]*(?:<[^()]+>)?)\s+([a-z_][A-Za-z0-9_]*)\s*(?=[,)])"#
+        ]
+        for (index, pattern) in patterns.enumerated() {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            for match in regex.matches(in: prefix, range: NSRange(prefix.startIndex..., in: prefix)) {
+                if index == 0, match.numberOfRanges > 2,
+                   let typeRange = Range(match.range(at: 1), in: prefix),
+                   let nameRange = Range(match.range(at: 2), in: prefix) {
+                    let name = String(prefix[nameRange])
+                    if seen.insert(name).inserted { result.append((name, String(prefix[typeRange]))) }
+                }
+                if index == 1, match.numberOfRanges > 1,
+                   let nameRange = Range(match.range(at: 1), in: prefix) {
+                    let name = String(prefix[nameRange])
+                    if seen.insert(name).inserted { result.append((name, "var")) }
+                }
+            }
+        }
+        return result
+    }
 
     static func completions(files: [SourcePayload], currentPath: String, text: String, cursor: Int) -> [CompletionItem] {
         let ns = text as NSString
         let safeCursor = max(0, min(cursor, ns.length))
         let prefix = ns.substring(to: safeCursor)
-        var names: [String] = []
+        let cleanPrefix = stripStringsAndComments(prefix)
+        var candidates: [Candidate] = []
+        var typed = ""
 
-        if let dot = prefix.lastIndex(of: ".") {
-            let before = String(prefix[..<dot])
-            let owner = before.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.last.map(String.init) ?? ""
-            if let known = members[owner] {
-                names = known
+        // Member access: Owner. or Owner.Ty — popup immediately, locally.
+        let memberPattern = #"([A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)?$"#
+        var isMemberAccess = false
+        if let regex = try? NSRegularExpression(pattern: memberPattern),
+           let match = regex.firstMatch(in: cleanPrefix, range: NSRange(cleanPrefix.startIndex..., in: cleanPrefix)),
+           let chainRange = Range(match.range(at: 1), in: cleanPrefix) {
+            isMemberAccess = true
+            if match.numberOfRanges > 2, let typedRange = Range(match.range(at: 2), in: cleanPrefix) {
+                typed = String(cleanPrefix[typedRange])
+            }
+            let chain = String(cleanPrefix[chainRange])
+            let owner = chain.split(separator: ".").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            let classes = parseClasses(files)
+            var resolvedType: String? = nil
+            if memberInfos[owner] != nil || classes[owner] != nil {
+                resolvedType = owner
+            } else if owner == "this" || owner == "base" {
+                // Enclosing class = last class declared before the cursor.
+                if let classRegex = try? NSRegularExpression(pattern: #"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)"#),
+                   let last = classRegex.matches(in: cleanPrefix, range: NSRange(cleanPrefix.startIndex..., in: cleanPrefix)).last,
+                   let nameRange = Range(last.range(at: 1), in: cleanPrefix) {
+                    resolvedType = String(cleanPrefix[nameRange])
+                }
             } else {
-                let typeName = inferType(owner: owner, in: prefix) ?? owner
-                let classes = parseClasses(files)
-                var currentType: String? = typeName
+                resolvedType = inferType(owner: owner, in: prefix)
+            }
+            if let type = resolvedType {
+                let baseType = type.split(separator: "<").first.map(String.init) ?? type
+                if type.hasSuffix("[]") {
+                    candidates += (memberInfos["Array"] ?? []).map { memberCandidate($0) }
+                } else if let known = memberInfos[baseType] {
+                    candidates += known.map { memberCandidate($0) }
+                }
+                var currentType: String? = baseType
                 var visited = Set<String>()
-                while let type = currentType, !visited.contains(type), let localClass = classes[type] {
-                    visited.insert(type)
-                    names += Array(localClass.fields.keys)
-                    names += localClass.methods.values.map { "\($0.name)(\($0.parameters.joined(separator: ", ")))" }
+                while let current = currentType, !visited.contains(current), let localClass = classes[current] {
+                    visited.insert(current)
+                    for (fieldName, fieldType) in localClass.fields.sorted(by: { $0.key < $1.key }) {
+                        candidates.append(Candidate(display: fieldName, insert: fieldName, detail: "\(fieldType) \(current).\(fieldName) — поле или свойство твоего класса", kind: "property"))
+                    }
+                    for method in localClass.methods.values.sorted(by: { $0.name < $1.name }) {
+                        candidates.append(Candidate(display: method.name, insert: method.name + "()", detail: "\(current).\(method.name)(\(method.parameters.joined(separator: ", "))) — метод твоего класса", kind: "method", cursorOffset: -1))
+                    }
                     currentType = localClass.baseName
                 }
-                if typeName.hasPrefix("List") || prefix.contains("List<") {
-                    names += ["Add", "Remove", "Contains", "Clear", "Count", "IndexOf", "Sort"]
-                }
-                if typeName.hasPrefix("Dictionary") || prefix.contains("Dictionary<") {
-                    names += ["Add", "Remove", "ContainsKey", "ContainsValue", "Clear", "Count", "Keys", "Values"]
+            }
+            candidates += ["ToString", "Equals", "GetHashCode", "GetType"].map {
+                Candidate(display: $0, insert: $0 + "()", detail: "object.\($0)() — есть у каждого объекта", kind: "method", cursorOffset: -1, boost: 5)
+            }
+        } else {
+            // Plain word completion. Nothing typed = no popup, like a real IDE.
+            let wordPattern = #"([A-Za-z_][A-Za-z0-9_]*)$"#
+            if let regex = try? NSRegularExpression(pattern: wordPattern),
+               let match = regex.firstMatch(in: cleanPrefix, range: NSRange(cleanPrefix.startIndex..., in: cleanPrefix)),
+               let wordRange = Range(match.range(at: 1), in: cleanPrefix) {
+                typed = String(cleanPrefix[wordRange])
+            }
+            guard !typed.isEmpty else { return [] }
+            let classes = parseClasses(files)
+            for variable in declaredVariables(in: prefix) {
+                candidates.append(Candidate(display: variable.name, insert: variable.name, detail: "\(variable.type) \(variable.name) — твоя переменная", kind: "variable", boost: -2))
+            }
+            for (className, localClass) in classes.sorted(by: { $0.key < $1.key }) {
+                candidates.append(Candidate(display: className, insert: className, detail: "class \(className)" + (localClass.baseName.map { " : \($0)" } ?? "") + " — твой класс, без скобок", kind: "class"))
+                for method in localClass.methods.values {
+                    candidates.append(Candidate(display: method.name, insert: method.name + "()", detail: "\(className).\(method.name)(\(method.parameters.joined(separator: ", "))) — метод твоего класса", kind: "method", cursorOffset: -1))
                 }
             }
-            names += ["ToString", "Equals", "GetHashCode", "GetType"]
-        } else {
-            names = keywords + symbols(files: files)
-            names += ["Console.WriteLine", "Console.ReadLine", "if ()", "while ()", "for ()", "foreach ()", "class", "static void Main"]
+            for typeName in ["Console", "Math", "Convert", "String", "DateTime", "Random", "List", "Dictionary", "HashSet", "Queue", "Stack", "StringBuilder", "Task", "Thread", "Environment", "Guid", "Exception"] {
+                candidates.append(Candidate(display: typeName, insert: typeName, detail: "Тип \(typeName) — после него поставь точку", kind: "class"))
+            }
+            for keyword in keywords {
+                let needsSpace = ["using", "namespace", "class", "struct", "interface", "enum", "return", "new", "throw", "case"].contains(keyword)
+                candidates.append(Candidate(display: keyword, insert: keyword + (needsSpace ? " " : ""), detail: "Ключевое слово C#", kind: "keyword", boost: 3))
+            }
+            candidates += [
+                Candidate(display: "Console.WriteLine", insert: "Console.WriteLine()", detail: "void WriteLine(object value) — печать с переводом строки", kind: "snippet", cursorOffset: -1, boost: -1),
+                Candidate(display: "Console.ReadLine", insert: "Console.ReadLine()", detail: "string ReadLine() — чтение строки ввода", kind: "snippet", cursorOffset: -1),
+                Candidate(display: "if", insert: "if () {\n    \n}", detail: "if (условие) { } — ветвление", kind: "snippet", cursorOffset: -11),
+                Candidate(display: "while", insert: "while () {\n    \n}", detail: "while (условие) { } — цикл", kind: "snippet", cursorOffset: -11),
+                Candidate(display: "for", insert: "for (int i = 0; i < 10; i++) {\n    \n}", detail: "for — цикл со счётчиком", kind: "snippet", cursorOffset: -6),
+                Candidate(display: "foreach", insert: "foreach (var item in items) {\n    \n}", detail: "foreach — перебор коллекции", kind: "snippet", cursorOffset: -6),
+                Candidate(display: "class", insert: "class ", detail: "class Имя { } — после имени класса скобки () не нужны", kind: "snippet", boost: -1),
+                Candidate(display: "namespace", insert: "namespace ", detail: "namespace Имя { } — после имени скобки () не нужны", kind: "snippet", boost: -1),
+                Candidate(display: "static void Main", insert: "static void Main()\n{\n    \n}", detail: "Точка входа программы", kind: "snippet", cursorOffset: -6),
+                Candidate(display: "try/catch", insert: "try {\n    \n} catch (Exception ex) {\n    Console.WriteLine(ex.Message);\n}", detail: "Обработка исключений", kind: "snippet")
+            ]
         }
 
-        let currentWord = prefix.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.last.map(String.init) ?? ""
+        let lowered = typed.lowercased()
+        func score(_ candidate: Candidate) -> Int {
+            let name = candidate.display.lowercased()
+            var value = candidate.boost * 10
+            if lowered.isEmpty { value += 0 }
+            else if name == lowered { value -= 100 }
+            else if name.hasPrefix(lowered) { value -= 50 }
+            else if name.contains(lowered) { value -= 10 }
+            else { value += 1000 }
+            switch candidate.kind {
+            case "variable": value -= 6
+            case "method": value -= 5
+            case "property", "field": value -= 4
+            case "class": value -= 3
+            case "snippet": value -= 2
+            case "keyword": value += 2
+            default: break
+            }
+            return value
+        }
         var seen = Set<String>()
-        let ranked = names.sorted { left, right in
-            let leftScore = currentWord.isEmpty ? 0 : (left.lowercased().hasPrefix(currentWord.lowercased()) ? 0 : 1)
-            let rightScore = currentWord.isEmpty ? 0 : (right.lowercased().hasPrefix(currentWord.lowercased()) ? 0 : 1)
-            if leftScore != rightScore { return leftScore < rightScore }
-            return left.count < right.count
+        let ranked = candidates
+            .filter { typed.isEmpty || $0.display.lowercased().contains(lowered) }
+            .sorted { left, right in
+                let leftScore = score(left)
+                let rightScore = score(right)
+                if leftScore != rightScore { return leftScore < rightScore }
+                if left.display.count != right.display.count { return left.display.count < right.display.count }
+                return left.display < right.display
+            }
+            .filter { seen.insert($0.display + "|" + $0.kind).inserted }
+        _ = isMemberAccess
+        return ranked.prefix(40).map {
+            CompletionItem(displayText: $0.display, insertText: $0.insert, detail: $0.detail, kind: $0.kind, cursorOffset: $0.cursorOffset)
         }
-        return ranked.filter { seen.insert($0).inserted }.prefix(60).map { name in
-            let insert = name.split(separator: "(").first.map(String.init) ?? name
-            let detail = documentation.first { $0.title.hasSuffix(insert) }?.signature ?? "Локально, без интернета"
-            return CompletionItem(displayText: name, insertText: insert, detail: detail, kind: "local")
+    }
+
+    static func signatureHelp(files: [SourcePayload], text: String, cursor: Int) -> String? {
+        let ns = text as NSString
+        let safeCursor = max(0, min(cursor, ns.length))
+        let prefix = stripStringsAndComments(ns.substring(to: safeCursor))
+        let chars = Array(prefix)
+        var depth = 0
+        var openIndex: Int? = nil
+        var index = chars.count - 1
+        while index >= 0 {
+            let char = chars[index]
+            if char == ")" || char == "]" { depth += 1 }
+            if char == "(" || char == "[" {
+                if depth == 0 { openIndex = index; break }
+                depth -= 1
+            }
+            index -= 1
         }
+        guard let open = openIndex, chars[open] == "(" else { return nil }
+        var nameEnd = open
+        while nameEnd > 0 && chars[nameEnd - 1] == " " { nameEnd -= 1 }
+        var nameStart = nameEnd
+        while nameStart > 0 && (chars[nameStart - 1].isLetter || chars[nameStart - 1].isNumber || chars[nameStart - 1] == "_" || chars[nameStart - 1] == ".") {
+            nameStart -= 1
+        }
+        let fullName = String(chars[nameStart..<nameEnd])
+        guard !fullName.isEmpty else { return nil }
+        let parts = fullName.split(separator: ".").map(String.init)
+        let methodName = parts.last ?? fullName
+        if ["if", "while", "for", "foreach", "switch", "catch", "using", "lock", "return"].contains(methodName) { return nil }
+        var commas = 0
+        var innerDepth = 0
+        for char in chars[(open + 1)...] {
+            if char == "(" || char == "[" || char == "{" { innerDepth += 1 }
+            if char == ")" || char == "]" || char == "}" { innerDepth -= 1 }
+            if char == "," && innerDepth == 0 { commas += 1 }
+        }
+        if parts.count >= 2, let members = memberInfos[parts[parts.count - 2]],
+           let member = members.first(where: { $0.name == methodName }) {
+            return "\(member.signature)  •  параметр \(commas + 1)  •  \(member.detail)"
+        }
+        let classes = parseClasses(files)
+        for localClass in classes.values {
+            if let method = localClass.methods[methodName] {
+                let params = method.parameters.isEmpty ? "без параметров" : method.parameters.joined(separator: ", ")
+                return "\(localClass.name).\(methodName)(\(params))  •  параметр \(commas + 1)"
+            }
+        }
+        if let doc = documentation.first(where: { $0.title == fullName || $0.title.hasSuffix("." + methodName) }) {
+            return "\(doc.signature)  •  параметр \(commas + 1)  •  \(doc.text)"
+        }
+        return "\(methodName)(…)  •  параметр \(commas + 1)"
     }
 
     static func diagnostics(files: [SourcePayload]) -> [DiagnosticItem] {
         var result: [DiagnosticItem] = []
         for file in files {
-            let text = stripStringsAndComments(file.text)
+            let stripped = stripStringsAndComments(file.text)
             for pair in [("(", ")"), ("{", "}"), ("[", "]")] {
-                let open = text.filter { String($0) == pair.0 }.count
-                let close = text.filter { String($0) == pair.1 }.count
+                let open = stripped.filter { String($0) == pair.0 }.count
+                let close = stripped.filter { String($0) == pair.1 }.count
                 if open != close {
                     result.append(DiagnosticItem(path: file.path, line: 1, column: 1, severity: "Error", message: "Несбалансированные скобки \(pair.0)\(pair.1): \(open) / \(close)", code: "LOCAL001"))
                 }
             }
+            let badDeclaration = try? NSRegularExpression(pattern: #"\b(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\("#)
+            let methodDeclaration = try? NSRegularExpression(pattern: #"^(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*\{?$"#)
             for (index, rawLine) in file.text.components(separatedBy: "\n").enumerated() {
-                let line = rawLine.trimmingCharacters(in: .whitespaces)
-                if line.isEmpty || line.hasPrefix("//") || line.hasPrefix("using ") || line.hasPrefix("namespace ")
-                    || line.hasSuffix("{") || line.hasSuffix("}") || line.hasSuffix(";") || line.hasSuffix(":")
-                    || line.hasPrefix("class ") || line.hasPrefix("public class") || line.hasPrefix("static class")
-                    || line.contains(" void ") || line.contains(" int ") && line.contains("(") { continue }
-                if line.hasPrefix("Console.") || line.contains(" = ") || line.hasSuffix("++") || line.hasSuffix("--") {
-                    result.append(DiagnosticItem(path: file.path, line: index + 1, column: 1, severity: "Warning", message: "Возможно, не хватает точки с запятой", code: "LOCAL003"))
+                let lineNumber = index + 1
+                var clean = stripStringsAndComments(rawLine)
+                if let comment = clean.range(of: "//") { clean = String(clean[..<comment.lowerBound]) }
+                let line = clean.trimmingCharacters(in: .whitespaces)
+                if let regex = badDeclaration,
+                   let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+                   let keywordRange = Range(match.range(at: 1), in: line),
+                   let nameRange = Range(match.range(at: 2), in: line) {
+                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.distance(from: line.startIndex, to: nameRange.lowerBound) + 1), severity: "Error", message: "После \(line[keywordRange]) \(line[nameRange]) не нужны скобки (): правильно — \(line[keywordRange]) \(line[nameRange]) {", code: "LOCAL004"))
+                    continue
+                }
+                if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("[") { continue }
+                if line.hasSuffix(";") || line.hasSuffix("{") || line.hasSuffix("}") || line.hasSuffix(":")
+                    || line.hasSuffix(",") || line.hasSuffix("(") || line.hasSuffix(".") || line.hasSuffix("?")
+                    || line.hasSuffix("+") || line.hasSuffix("-") || line.hasSuffix("*") || line.hasSuffix("/")
+                    || line.hasSuffix("=") || line.hasSuffix("&") || line.hasSuffix("|") { continue }
+                if line.hasPrefix("namespace ") || line.hasPrefix("class ") || line.hasPrefix("public class")
+                    || line.hasPrefix("static class") || line.hasPrefix("private class") || line.hasPrefix("internal class")
+                    || line.hasPrefix("struct ") || line.hasPrefix("interface ") || line.hasPrefix("enum ")
+                    || line.hasPrefix("record ") || line.hasPrefix("else") || line == "try" || line == "finally"
+                    || line == "do" || line.hasPrefix("case ") || line.hasPrefix("default") { continue }
+                if let regex = methodDeclaration,
+                   regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil { continue }
+                let control = ["if ", "if(", "while ", "while(", "for ", "for(", "foreach ", "foreach(", "switch ", "switch(", "catch ", "catch(", "using ", "using(", "lock ", "lock("]
+                if control.contains(where: { line.hasPrefix($0) }) && !line.hasPrefix("using System") && !line.contains("= new") {
+                    if line.hasPrefix("using ") && !line.contains("(") {
+                        result.append(DiagnosticItem(path: file.path, line: lineNumber, column: line.count, severity: "Error", message: "Не хватает точки с запятой ; после using", code: "LOCAL003"))
+                    }
+                    continue
+                }
+                let looksLikeStatement = line.hasPrefix("Console.")
+                    || line.hasPrefix("return ") || line == "return" || line == "break" || line == "continue"
+                    || line.hasPrefix("throw ") || line.hasSuffix("++") || line.hasSuffix("--")
+                    || (line.contains("=") && !line.contains("==") && !line.contains("<=") && !line.contains(">=") && !line.contains("!=") && !line.contains("=>"))
+                    || (line.hasSuffix(")") && (line.contains(".") || line.first?.isLetter == true))
+                    || line.hasPrefix("using ")
+                if looksLikeStatement {
+                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.count), severity: "Error", message: "Не хватает точки с запятой ; в конце оператора", code: "LOCAL003"))
                 }
             }
-            if !file.text.contains("Main") && file.path == "Program.cs" {
+            if !file.text.contains("Main") && (file.path == "Program.cs" || file.path.hasSuffix("/Program.cs")) {
                 result.append(DiagnosticItem(path: file.path, line: 1, column: 1, severity: "Warning", message: "Не найден метод Main", code: "LOCAL002"))
             }
         }
@@ -265,6 +639,9 @@ enum LocalCSharp {
 
     static func quickFix(text: String) -> String {
         var result = text
+        if let regex = try? NSRegularExpression(pattern: #"\b(namespace|class|struct|interface|enum|record)(\s+)([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)"#) {
+            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "$1$2$3")
+        }
         if (result.contains("List<") || result.contains("Dictionary<")) && !result.contains("using System.Collections.Generic") {
             result = "using System.Collections.Generic;\n" + result
         }
@@ -273,7 +650,7 @@ enum LocalCSharp {
         }
         var lines = result.components(separatedBy: "\n").map { raw -> String in
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if (line.hasPrefix("Console.") || line.contains(" = ")) && !line.hasSuffix(";") && !line.hasSuffix("{") && !line.hasSuffix("}") && !line.isEmpty {
+            if (line.hasPrefix("Console.") || line.contains(" = ") || (line.hasSuffix(")") && line.contains("."))) && !line.hasSuffix(";") && !line.hasSuffix("{") && !line.hasSuffix("}") && !line.isEmpty {
                 return raw + ";"
             }
             return raw
@@ -318,16 +695,44 @@ enum LocalCSharp {
             ("VM логика", "using System; class P{static void Main(){bool a=true; bool b=false; Console.WriteLine(a && !b);}}", "True"),
             ("VM остаток", "using System; class P{static void Main(){Console.WriteLine(17%5);}}", "2"),
             ("VM приоритет", "using System; class P{static void Main(){Console.WriteLine(2+3*4);}}", "14"),
-            ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
+            ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB"),
+            ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
-        return cases.map { name, code, expected in
+        var results = cases.map { name, code, expected in
             let result = run(files: [SourcePayload(path: "Program.cs", text: code)], stdin: "")
             let output = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
             return (name, output == expected, output)
         }
+        let noSemicolon = "using System;\nnamespace Learn { class Program { static void Main() { Console.Write(\"Привет!\") } } }"
+        let noSemicolonDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: noSemicolon)])
+        let noSemicolonRun = run(files: [SourcePayload(path: "Program.cs", text: noSemicolon)], stdin: "")
+        results.append(("Без ; — диагностика", noSemicolonDiagnostics.contains { $0.code == "LOCAL003" } && noSemicolonRun.exitCode != 0, noSemicolonDiagnostics.first?.message ?? "нет диагностики"))
+        let badParens = "namespace Learn() { class Program() { static void Main() { } } }"
+        let badParensDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: badParens)])
+        results.append(("namespace/class без ()", badParensDiagnostics.filter { $0.code == "LOCAL004" }.count == 2, "\(badParensDiagnostics.count) диагностик"))
+        let consoleCode = "using System; class P{static void Main(){Console.}}"
+        let consoleCursor = (consoleCode as NSString).range(of: "Console.").location + 8
+        let consoleCompletions = completions(files: [SourcePayload(path: "Program.cs", text: consoleCode)], currentPath: "Program.cs", text: consoleCode, cursor: consoleCursor)
+        let writeLine = consoleCompletions.first { $0.displayText == "WriteLine" }
+        results.append(("Console. подсказки", consoleCompletions.contains { $0.displayText == "Write" } && writeLine?.insertText == "WriteLine()" && writeLine?.kind == "method", consoleCompletions.prefix(4).map { $0.displayText }.joined(separator: ", ")))
+        let classCode = "class Player { public int Health { get; set; } public void Heal(int amount) { Health += amount; } } class P{static void Main(){var player = new Player(); player.}}"
+        let playerCursor = (classCode as NSString).range(of: "player.", options: .backwards).location + 7
+        let playerCompletions = completions(files: [SourcePayload(path: "Program.cs", text: classCode)], currentPath: "Program.cs", text: classCode, cursor: playerCursor)
+        results.append(("Объект: поля и методы", playerCompletions.contains { $0.displayText == "Health" && $0.insertText == "Health" } && playerCompletions.contains { $0.displayText == "Heal" && $0.insertText == "Heal()" }, playerCompletions.prefix(4).map { $0.displayText }.joined(separator: ", ")))
+        let signatureCode = "using System; class P{static void Main(){Console.WriteLine(}}"
+        let signatureCursor = (signatureCode as NSString).range(of: "WriteLine(").location + 10
+        let signature = signatureHelp(files: [SourcePayload(path: "Program.cs", text: signatureCode)], text: signatureCode, cursor: signatureCursor) ?? ""
+        results.append(("Signature help", signature.contains("WriteLine"), signature))
+        return results
     }
 
     static func run(files: [SourcePayload], stdin: String) -> RunResult {
+        let localDiagnostics = diagnostics(files: files)
+        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004"].contains($0.code ?? "") }
+        if !blocking.isEmpty {
+            let message = blocking.map { "\($0.path):\($0.line) — \($0.message)" }.joined(separator: "\n")
+            return RunResult(stdout: "", stderr: "Локальная компиляция остановлена, исправь ошибки:\n" + message, exitCode: 1, milliseconds: 0, diagnostics: localDiagnostics)
+        }
         let started = Date()
         let interpreter = LocalInterpreter(files: files, stdin: stdin)
         let output = interpreter.runMain()
@@ -477,16 +882,22 @@ enum LocalCSharp {
     }
 
     private static func inferType(owner: String, in prefix: String) -> String? {
+        let escaped = NSRegularExpression.escapedPattern(for: owner)
         let patterns = [
-            "var\\s+\(owner)\\s*=\\s*new\\s+([A-Za-z_][A-Za-z0-9_]*)",
-            "([A-Z][A-Za-z0-9_]*)\\s+\(owner)\\b"
+            "var\\s+" + escaped + "\\s*=\\s*new\\s+([A-Za-z_][A-Za-z0-9_]*(?:<[^;]+>)?)",
+            "var\\s+" + escaped + "\\s*=\\s*Console\\.ReadLine",
+            "var\\s+" + escaped + "\\s*=\\s*\"",
+            "([A-Za-z_][A-Za-z0-9_]*(?:<[^;{}()]+>)?(?:\\[\\])?)\\s+" + escaped + "\\s*(?==|;|,|\\))",
+            "string\\s+" + escaped + "\\b"
         ]
-        for pattern in patterns {
+        for (index, pattern) in patterns.enumerated() {
             guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(in: prefix, range: NSRange(prefix.startIndex..., in: prefix)),
-                  match.numberOfRanges > 1,
-                  let range = Range(match.range(at: 1), in: prefix) else { continue }
-            return String(prefix[range])
+                  let match = regex.firstMatch(in: prefix, range: NSRange(prefix.startIndex..., in: prefix)) else { continue }
+            if index == 1 || index == 2 || index == 4 { return "string" }
+            if match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: prefix) {
+                let type = String(prefix[range])
+                if type != "var" { return type }
+            }
         }
         return nil
     }

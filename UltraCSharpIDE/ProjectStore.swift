@@ -133,11 +133,23 @@ final class ProjectStore: ObservableObject {
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
             guard values?.isRegularFile == true else { continue }
-            let relative = url.path.replacingOccurrences(of: base.path + "/", with: "")
+            let basePath = base.standardizedFileURL.path
+            let fullPath = url.standardizedFileURL.path
+            var relative = fullPath.hasPrefix(basePath + "/") ? String(fullPath.dropFirst(basePath.count + 1)) : url.lastPathComponent
+            while relative.hasPrefix("/") { relative.removeFirst() }
             if relative.hasPrefix(".sharplab-backup/") { continue }
             result.append(ProjectFile(relativePath: relative))
         }
-        return result.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
+        return result.sorted { left, right in
+            func rank(_ file: ProjectFile) -> Int {
+                if file.name == "Program.cs" { return 0 }
+                if file.isCode { return 1 }
+                if file.relativePath.hasSuffix(".csproj") { return 3 }
+                return 2
+            }
+            if rank(left) != rank(right) { return rank(left) < rank(right) }
+            return left.relativePath.localizedStandardCompare(right.relativePath) == .orderedAscending
+        }
     }
 
     func read(_ file: ProjectFile, in project: IDEProject) -> String {

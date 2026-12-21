@@ -20,6 +20,8 @@ struct CodeEditor: UIViewRepresentable {
     var lineWrap: Bool
     var errorRanges: [(Int, Int, Bool)] = []
     var onTextChanged: () -> Void
+    var onCursorChanged: () -> Void = {}
+    var onQuickInfo: (Int) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -38,6 +40,10 @@ struct CodeEditor: UIViewRepresentable {
         view.smartInsertDeleteType = .no
         view.textContainerInset = UIEdgeInsets(top: 12, left: 44, bottom: 80, right: 8)
         view.inputAccessoryView = context.coordinator.makeAccessory()
+        let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPressed(_:)))
+        longPress.minimumPressDuration = 0.55
+        longPress.delegate = context.coordinator
+        view.addGestureRecognizer(longPress)
         view.text = text
         context.coordinator.highlight(view)
         return view
@@ -63,7 +69,7 @@ struct CodeEditor: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: CodeEditor
         private var highlightWork: DispatchWorkItem?
         private static var regexCache: [String: NSRegularExpression] = [:]
@@ -89,6 +95,21 @@ struct CodeEditor: UIViewRepresentable {
         func textViewDidChangeSelection(_ textView: UITextView) {
             parent.cursor = textView.selectedRange.location
             scheduleHighlight(textView)
+            parent.onCursorChanged()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        @objc func longPressed(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began, let view = recognizer.view as? UITextView else { return }
+            let point = recognizer.location(in: view)
+            if let position = view.closestPosition(to: point) {
+                let offset = view.offset(from: view.beginningOfDocument, to: position)
+                parent.cursor = offset
+                parent.onQuickInfo(offset)
+            }
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -217,16 +238,17 @@ struct CodeEditor: UIViewRepresentable {
                 stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8),
                 stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 6),
                 stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -6),
-                stack.heightAnchor.constraint(equalToConstant: 44)
             ])
-            let keys = ["⌨︎↓", "←", "→", "↑", "↓", "Tab", "{ }", "( )", "[ ]", "< >", ";", ".", ",", "=", "=>", "==", "!=", "&&", "||", "!", "+", "-", "*", "/", ":", "_", "\"", "'", "↩"]
+            let keys = ["⌨︎↓", ";", ".", ",", "{ }", "( )", "[ ]", "< >", "=", "=>", "==", "!=", "&&", "||", "!", "+", "-", "*", "/", ":", "_", "\"", "'", "Tab", "←", "→", "↑", "↓", "↩"]
             for key in keys {
                 let button = UIButton(type: .system)
                 button.setTitle(key, for: .normal)
                 button.titleLabel?.font = UIFont.monospacedSystemFont(ofSize: 15, weight: .semibold)
                 button.backgroundColor = UIColor.tertiarySystemBackground
                 button.layer.cornerRadius = 8
-                button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+                button.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9)
+                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
+                button.heightAnchor.constraint(equalToConstant: 32).isActive = true
                 button.accessibilityIdentifier = key
                 button.addTarget(self, action: #selector(accessoryTapped(_:)), for: .touchUpInside)
                 stack.addArrangedSubview(button)
