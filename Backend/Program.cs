@@ -473,9 +473,8 @@ app.MapPost("/api/run", async (RunRequest request) =>
         await File.WriteAllBytesAsync(dllPath, dllBytes);
 
         var runtimeMajor = Environment.Version.Major;
-        await File.WriteAllTextAsync(
-            Path.Combine(directory, "UserProgram.runtimeconfig.json"),
-            $$"""{"runtimeOptions":{"tfm":"net{{runtimeMajor}}.0","framework":{"name":"Microsoft.NETCore.App","version":"{{runtimeMajor}}.0.0"}}}""");
+        var runtimeConfig = "{\"runtimeOptions\":{\"tfm\":\"net" + runtimeMajor + ".0\",\"framework\":{\"name\":\"Microsoft.NETCore.App\",\"version\":\"" + runtimeMajor + ".0.0\"}}}";
+        await File.WriteAllTextAsync(Path.Combine(directory, "UserProgram.runtimeconfig.json"), runtimeConfig);
 
         if (requireSandbox && !sandboxAvailable)
             return Results.Ok(new RunDto("", "Не запущено: песочница недоступна.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
