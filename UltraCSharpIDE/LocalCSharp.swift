@@ -149,6 +149,16 @@ enum LocalCSharp {
                     result.append(DiagnosticItem(path: file.path, line: 1, column: 1, severity: "Error", message: "Несбалансированные скобки \(pair.0)\(pair.1): \(open) / \(close)", code: "LOCAL001"))
                 }
             }
+            for (index, rawLine) in file.text.components(separatedBy: "\n").enumerated() {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.isEmpty || line.hasPrefix("//") || line.hasPrefix("using ") || line.hasPrefix("namespace ")
+                    || line.hasSuffix("{") || line.hasSuffix("}") || line.hasSuffix(";") || line.hasSuffix(":")
+                    || line.hasPrefix("class ") || line.hasPrefix("public class") || line.hasPrefix("static class")
+                    || line.contains(" void ") || line.contains(" int ") && line.contains("(") { continue }
+                if line.hasPrefix("Console.") || line.contains(" = ") || line.hasSuffix("++") || line.hasSuffix("--") {
+                    result.append(DiagnosticItem(path: file.path, line: index + 1, column: 1, severity: "Warning", message: "Возможно, не хватает точки с запятой", code: "LOCAL003"))
+                }
+            }
             if !file.text.contains("Main") && file.path == "Program.cs" {
                 result.append(DiagnosticItem(path: file.path, line: 1, column: 1, severity: "Warning", message: "Не найден метод Main", code: "LOCAL002"))
             }

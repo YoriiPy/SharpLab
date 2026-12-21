@@ -35,6 +35,10 @@ struct BackendClient {
         try await post("api/references", body: CompletionRequest(files: files, path: path, position: position))
     }
 
+    func rename(files: [SourcePayload], path: String, position: Int, newName: String) async throws -> [SourcePayload] {
+        try await post("api/rename", body: RenameRequest(files: files, path: path, position: position, newName: newName))
+    }
+
     func run(files: [SourcePayload], stdin: String) async throws -> RunResult {
         try await post("api/run", body: RunRequest(files: files, stdin: stdin), timeout: 30)
     }

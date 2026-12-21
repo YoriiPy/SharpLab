@@ -238,6 +238,50 @@ static LocationDto ToLocation(Location location)
         span.StartLinePosition.Character + 1);
 }
 
+
+app.MapPost("/api/rename", async (RenameRequest request) =>
+{
+    var document = CreateDocument(new CompletionRequest(request.Files, request.Path, request.Position));
+    if (document is null) return Results.Ok(request.Files);
+    var rootNode = await document.GetSyntaxRootAsync();
+    var model = await document.GetSemanticModelAsync();
+    if (rootNode is null || model is null) return Results.Ok(request.Files);
+    var position = Math.Clamp(request.Position, 0, rootNode.FullSpan.Length);
+    var node = rootNode.FindToken(Math.Max(0, position - 1)).Parent;
+    var symbol = node is null ? null : model.GetSymbolInfo(node).Symbol ?? model.GetDeclaredSymbol(node);
+    if (symbol is null || string.IsNullOrWhiteSpace(request.NewName)) return Results.Ok(request.Files);
+    var result = new List<SourceFile>();
+    foreach (var doc in document.Project.Documents)
+    {
+        var docRoot = await doc.GetSyntaxRootAsync();
+        var docModel = await doc.GetSemanticModelAsync();
+        var docText = await doc.GetTextAsync();
+        if (docRoot is null || docModel is null)
+        {
+            result.Add(new SourceFile(doc.FilePath ?? doc.Name, docText.ToString()));
+            continue;
+        }
+        var spans = new List<Microsoft.CodeAnalysis.Text.TextSpan>();
+        foreach (var candidateNode in docRoot.DescendantNodes())
+        {
+            var candidate = docModel.GetSymbolInfo(candidateNode).Symbol ?? docModel.GetDeclaredSymbol(candidateNode);
+            if (candidate is not null && SymbolEqualityComparer.Default.Equals(candidate, symbol))
+            {
+                // Prefer the identifier token inside the node.
+                var token = candidateNode.DescendantTokens().FirstOrDefault(t => t.Text == symbol.Name);
+                if (token != default) spans.Add(token.Span);
+            }
+        }
+        var updated = docText.ToString();
+        foreach (var span in spans.Distinct().OrderByDescending(x => x.Start))
+        {
+            updated = updated.Remove(span.Start, span.Length).Insert(span.Start, request.NewName.Trim());
+        }
+        result.Add(new SourceFile(doc.FilePath ?? doc.Name, updated));
+    }
+    return Results.Ok(result);
+});
+
 app.MapPost("/api/run", async (RunRequest request) =>
 {
     var runKey = CacheKey(request);
@@ -393,6 +437,7 @@ public sealed record PairApproveRequest(string Code);
 public sealed record SourceFile(string Path, string Text);
 public sealed record DiagnosticsRequest(List<SourceFile> Files);
 public sealed record CompletionRequest(List<SourceFile> Files, string Path, int Position);
+public sealed record RenameRequest(List<SourceFile> Files, string Path, int Position, string NewName);
 public sealed record RunRequest(List<SourceFile> Files, string? Stdin);
 public sealed record CompletionDto(string DisplayText, string InsertText, string? Detail, string? Kind);
 public sealed record DiagnosticDto(string Path, int Line, int Column, string Severity, string Message, string? Code);

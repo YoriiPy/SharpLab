@@ -284,7 +284,7 @@ struct WorkspaceView: View {
         }
         .alert("Переименовать символ", isPresented: $showingSymbolRename) {
             TextField("Новое имя", text: $symbolRename)
-            Button("Переименовать везде") { renameSymbol() }
+            Button("Переименовать везде") { Task { await renameSymbol() } }
             Button("Отмена", role: .cancel) {}
         }
         .alert("Quick Info", isPresented: $showingQuickInfo) {
@@ -625,18 +625,26 @@ struct WorkspaceView: View {
         }
     }
 
-    private func renameSymbol() {
+    private func renameSymbol() async {
         let oldName = currentWord()
         let newName = symbolRename.trimmingCharacters(in: .whitespaces)
-        guard !oldName.isEmpty, !newName.isEmpty, oldName != newName else { return }
-        let renamed = LocalCSharp.rename(files: sourcePayloads(), oldName: oldName, newName: newName)
+        guard !oldName.isEmpty, !newName.isEmpty, oldName != newName, let current else { return }
+        var renamed = LocalCSharp.rename(files: sourcePayloads(), oldName: oldName, newName: newName)
+        var usedServer = false
+        if store.settings.offlineMode != true {
+            let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
+            if let serverRenamed = try? await client.rename(files: sourcePayloads(), path: current.relativePath, position: cursor, newName: newName), !serverRenamed.isEmpty {
+                renamed = serverRenamed
+                usedServer = true
+            }
+        }
         for payload in renamed {
             if let file = files.first(where: { $0.relativePath == payload.path }) {
                 store.write(payload.text, to: file, in: project)
                 if file == current { text = payload.text }
             }
         }
-        status = "Символ \(oldName) переименован в \(newName) локально"
+        status = usedServer ? "Символ \(oldName) переименован Roslyn в \(newName)" : "Символ \(oldName) переименован в \(newName) локально"
         scheduleAnalysis()
     }
 

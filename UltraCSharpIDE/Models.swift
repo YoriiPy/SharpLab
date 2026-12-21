@@ -52,7 +52,7 @@ struct RunResult: Decodable {
     let diagnostics: [DiagnosticItem]
 }
 
-struct SourcePayload: Encodable {
+struct SourcePayload: Codable {
     let path: String
     let text: String
 }
@@ -92,3 +92,10 @@ struct LocationItem: Identifiable, Decodable {
 
 struct PairStart: Decodable { let id: String; let code: String }
 struct PairStatus: Decodable { let approved: Bool; let token: String? }
+
+struct RenameRequest: Encodable {
+    let files: [SourcePayload]
+    let path: String
+    let position: Int
+    let newName: String
+}
