@@ -68,6 +68,11 @@ final class LocalObject {
     let className: String
     var fields: [String: LocalValue] = [:]
     init(className: String) { self.className = className }
+    func copied() -> LocalObject {
+        let copy = LocalObject(className: className)
+        copy.fields = fields
+        return copy
+    }
 }
 
 struct LocalMethod {
@@ -77,6 +82,7 @@ struct LocalMethod {
     var parameterTypes: [String] = []
     var parameterKinds: [String] = []
     var parameterDefaults: [String] = []
+    var baseInitializer: String?
     let body: String
 }
 
@@ -88,7 +94,10 @@ struct LocalProperty {
 
 struct LocalClass {
     let name: String
+    var kind: String = "class"
     var baseName: String?
+    var interfaceNames: [String] = []
+    var interfaceMethods: [String] = []
     var fields: [String: String] = [:]
     var fieldInitializers: [String: String] = [:]
     var methods: [String: LocalMethod] = [:]
@@ -653,6 +662,11 @@ enum LocalCSharp {
             (#"\bTask\.Run\b|\bnew\s+Thread\b"#, "потоки"),
             (#"\bFile\.|\bDirectory\.|\bHttpClient\b|\bProcess\.Start\b"#, "файлы, сеть или процессы"),
             (#"\bdynamic\b|\bReflection\b|\bAssembly\.Load\b"#, "dynamic и рефлексия"),
+            (#"\bdelegate\s+[A-Za-z_]"#, "delegate"),
+            (#"\bevent\s+[A-Za-z_]"#, "event"),
+            (#"\bswitch\s*\{"#, "switch-выражение"),
+            (#"\(\s*(?:int|double|float|bool|string|char|long|var|[A-Z][A-Za-z0-9_]*)\s+[A-Za-z_][A-Za-z0-9_]*\s*,\s*(?:int|double|float|bool|string|char|long|var|[A-Z][A-Za-z0-9_]*)\s+[A-Za-z_]"#, "кортежи tuple"),
+            (#"\bvar\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*,"#, "деконструкция tuple"),
             (#"\bSpan<|\bMemory<"# , "Span и Memory")
         ]
         for file in files {
@@ -694,6 +708,25 @@ enum LocalCSharp {
         var result: [DiagnosticItem] = []
         if let reason = unsupportedLocalReason(files: files), let first = files.first {
             result.append(DiagnosticItem(path: first.path, line: 1, column: 1, severity: "Info", message: "Этот фрагмент на телефоне исполнить нельзя: \(reason).", code: "LOCAL011"))
+        }
+        do {
+            let classes = parseClasses(files)
+            for localClass in classes.values where localClass.kind != "interface" {
+                var implemented = Set(localClass.methods.keys)
+                var current = localClass.baseName
+                var visited = Set<String>()
+                while let base = current, !visited.contains(base), let baseClass = classes[base] {
+                    visited.insert(base)
+                    implemented.formUnion(baseClass.methods.keys)
+                    current = baseClass.baseName
+                }
+                for interfaceName in localClass.interfaceNames {
+                    guard let contract = classes[interfaceName], contract.kind == "interface" else { continue }
+                    for required in contract.interfaceMethods where !implemented.contains(required) {
+                        result.append(DiagnosticItem(path: files.first?.path ?? "Program.cs", line: 1, column: 1, severity: "Error", message: "\(localClass.kind) \(localClass.name) обещал интерфейс \(interfaceName), но не реализовал метод \(required).", code: "LOCAL013"))
+                    }
+                }
+            }
         }
         for file in files {
             let stripped = stripStringsAndComments(file.text)
@@ -1071,6 +1104,9 @@ enum LocalCSharp {
             ("Литералы чисел", "using System; class P{static void Main(){Console.WriteLine(0x10); Console.WriteLine(0b1010); Console.WriteLine(1_000_000); Console.WriteLine(1.5e3); Console.WriteLine(100L+1); Console.WriteLine(2.5m*2);}}", "16\n10\n1000000\n1500\n101\n5"),
             ("Формат интерполяции", "using System; class P{static void Main(){double x=3.14159; Console.WriteLine($\"{x:F2}\"); Console.WriteLine($\"{0.5:P0}\"); Console.WriteLine($\"[{{}}]\"); Console.WriteLine(@\"C:\\temp\");}}", "3.14\n50%\n[{}]\nC:\\temp"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
+            ("Struct копия по значению", "using System; struct Point{public int X; public Point(int x){X=x;}} class P{static void Move(Point p){p.X=99;} static void Main(){var a=new Point(1); var b=a; b.X=2; Move(a); Console.WriteLine(a.X); Console.WriteLine(b.X); Point c; c.X=3; Console.WriteLine(c.X);}}", "1\n2\n3"),
+            ("Interface и is/as", "using System; interface IInteractable{void Interact();} class Door:IInteractable{public void Interact(){Console.WriteLine(\"дверь\");}} class P{static void Main(){object x=new Door(); Console.WriteLine(x is IInteractable); if(x is Door door) door.Interact(); var y=x as Door; Console.WriteLine(y != null); Console.WriteLine(x is not null);}}", "True\nдверь\nTrue\nTrue"),
+            ("Base метод и конструктор", "using System; class Entity{public int Hp; public Entity(int hp){Hp=hp;} public virtual string Name(){return \"entity\";}} class Player:Entity{public Player():base(100){} public override string Name(){return base.Name()+\":player\";}} class P{static void Main(){var p=new Player(); Console.WriteLine(p.Hp); Console.WriteLine(p.Name());}}", "100\nentity:player"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
         var results = cases.map { name, code, expected in
@@ -1114,6 +1150,10 @@ enum LocalCSharp {
         let fixed = quickFix(text: "using System;\nclass P\n{\n    static void Main()\n    {\n        int x = 1;\n        if (x.ToString().Contains(\"1\"))\n        {\n            Console.WriteLine(x)\n        }\n    }\n}")
         results.append(("QuickFix не ставит ; после if", fixed.contains("if (x.ToString().Contains(\"1\"))\n") && !fixed.contains("Contains(\"1\"));") && fixed.contains("Console.WriteLine(x);"), fixed))
         results.append(("Rename не трогает строки", renamed.contains("class Hero") && renamed.contains("new Hero()") && renamed.contains("\"Player\"") && renamed.contains("// Player"), renamed))
+        let missingInterface = diagnostics(files: [SourcePayload(path: "Program.cs", text: "interface IInteractable{void Interact();} class Door:IInteractable{} class P{static void Main(){}}")])
+        results.append(("Interface LOCAL013", missingInterface.contains { $0.code == "LOCAL013" }, missingInterface.map { $0.message }.joined(separator: "; ")))
+        let tupleRun = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){(int x, string y) pair=(1,\"a\"); Console.WriteLine(pair.x);}}")], stdin: "")
+        results.append(("Tuple честно unsupported", tupleRun.exitCode != 0 && tupleRun.stderr.contains("tuple"), tupleRun.stderr))
         let shortCircuit = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){int x=0; Console.WriteLine(x != 0 && 10 / x > 1); Console.WriteLine(x == 0 || 10 / x > 1);}}")], stdin: "")
         results.append(("VM короткое замыкание", shortCircuit.stdout == "False\nTrue\n" && shortCircuit.exitCode == 0, shortCircuit.stdout))
         let unsupported = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){#if DEBUG\nConsole.WriteLine(1);\n#endif\n}}")], stdin: "")
@@ -1138,7 +1178,7 @@ enum LocalCSharp {
     static func run(files: [SourcePayload], stdin: String, onOutput: ((String) -> Void)? = nil) -> RunResult {
         resetStop()
         let localDiagnostics = diagnostics(files: files)
-        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010", "LOCAL012"].contains($0.code ?? "") }
+        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010", "LOCAL012", "LOCAL013"].contains($0.code ?? "") }
         if !blocking.isEmpty {
             let message = blocking.map { "\($0.path):\($0.line) — \($0.message)" }.joined(separator: "\n")
             return RunResult(stdout: "", stderr: "Локальная компиляция остановлена, исправь ошибки:\n" + message, exitCode: 1, milliseconds: 0, diagnostics: localDiagnostics)
@@ -1219,18 +1259,49 @@ enum LocalCSharp {
                 classes[enumClass.name] = enumClass
             }
         }
+        var declaredKinds: [String: String] = [:]
+        for file in files {
+            if let kindRegex = try? NSRegularExpression(pattern: #"\b(class|struct|interface)\s+([A-Za-z_][A-Za-z0-9_]*)"#) {
+                for match in kindRegex.matches(in: file.text, range: NSRange(file.text.startIndex..., in: file.text)) {
+                    if let kindRange = Range(match.range(at: 1), in: file.text),
+                       let nameRange = Range(match.range(at: 2), in: file.text) {
+                        declaredKinds[String(file.text[nameRange])] = String(file.text[kindRange])
+                    }
+                }
+            }
+        }
         for file in files {
             let text = file.text
-            guard let regex = try? NSRegularExpression(pattern: #"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*([A-Za-z_][A-Za-z0-9_]*))?"#) else { continue }
+            guard let regex = try? NSRegularExpression(pattern: #"\b(class|struct|interface)\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*))?"#) else { continue }
             let range = NSRange(text.startIndex..., in: text)
             for match in regex.matches(in: text, range: range) {
-                guard let nameRange = Range(match.range(at: 1), in: text),
+                guard let kindRange = Range(match.range(at: 1), in: text),
+                      let nameRange = Range(match.range(at: 2), in: text),
                       let brace = text[Range(match.range, in: text)!.upperBound...].firstIndex(of: "{"),
                       let body = balancedBody(in: text, openingBrace: brace) else { continue }
                 let name = String(text[nameRange])
                 var localClass = LocalClass(name: name)
-                if match.numberOfRanges > 2, let baseRange = Range(match.range(at: 2), in: text) {
-                    localClass.baseName = String(text[baseRange])
+                localClass.kind = String(text[kindRange])
+                if match.numberOfRanges > 3, let baseRange = Range(match.range(at: 3), in: text) {
+                    let bases = String(text[baseRange]).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                    for base in bases {
+                        if declaredKinds[base] == "interface" || localClass.kind == "interface" {
+                            localClass.interfaceNames.append(base)
+                        } else if localClass.baseName == nil {
+                            localClass.baseName = base
+                        } else {
+                            localClass.interfaceNames.append(base)
+                        }
+                    }
+                }
+                if localClass.kind == "interface" {
+                    if let signatureRegex = try? NSRegularExpression(pattern: #"(?:^|[;{}])\s*(?:public\s+)?[A-Za-z_][A-Za-z0-9_<>\[\]]*\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*;"#) {
+                        for signature in signatureRegex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+                            if let methodRange = Range(signature.range(at: 1), in: body) {
+                                localClass.interfaceMethods.append(String(body[methodRange]))
+                            }
+                        }
+                    }
                 }
                 localClass.fields = parseFields(body)
                 localClass.fieldInitializers = parseFieldInitializers(body)
@@ -1253,9 +1324,9 @@ enum LocalCSharp {
 
     static func parseMethods(_ text: String, className: String?) -> [LocalMethod] {
         var result: [LocalMethod] = []
-        guard let regex = try? NSRegularExpression(pattern: #"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^()]*)\)\s*\{"#) else { return result }
+        guard let regex = try? NSRegularExpression(pattern: #"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^()]*)\)(?:\s*:\s*(?:base|this)\s*\(([^()]*)\))?\s*\{"#) else { return result }
         let range = NSRange(text.startIndex..., in: text)
-        let blocked: Set<String> = ["if", "while", "for", "foreach", "switch", "catch", "using", "lock"]
+        let blocked: Set<String> = ["if", "while", "for", "foreach", "switch", "catch", "using", "lock", "base", "this"]
         for match in regex.matches(in: text, range: range) {
             guard let nameRange = Range(match.range(at: 1), in: text),
                   let paramsRange = Range(match.range(at: 2), in: text),
@@ -1285,7 +1356,11 @@ enum LocalCSharp {
                 let pieces = part.split(separator: "=", maxSplits: 1)
                 return pieces.count > 1 ? String(pieces[1]).trimmingCharacters(in: .whitespaces) : ""
             }
-            result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, parameterKinds: paramKinds, parameterDefaults: paramDefaults, body: body))
+            var method = LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, parameterKinds: paramKinds, parameterDefaults: paramDefaults, body: body)
+            if match.numberOfRanges > 3, let baseRange = Range(match.range(at: 3), in: text) {
+                method.baseInitializer = String(text[baseRange])
+            }
+            result.append(method)
         }
         // Expression-bodied methods: int Double(int x) => x * 2;
         if let exprRegex = try? NSRegularExpression(pattern: #"(?:public|private|protected|internal|static|virtual|override|\s)+[A-Za-z_][A-Za-z0-9_<>\[\]]*\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^()]*)\)\s*=>\s*([^;]+);"#) {
@@ -1780,9 +1855,9 @@ final class LocalInterpreter {
                raw.hasPrefix("new()") || raw.hasPrefix("new ()") || raw.hasPrefix("new {") || raw.hasPrefix("new{") {
                 let suffix = String(raw.dropFirst(3)).trimmingCharacters(in: .whitespaces)
                 let rewritten = "new " + declaration.type + (suffix.hasPrefix("(") ? suffix : "()" + suffix)
-                env[declaration.name] = evaluate(rewritten, env: &env, thisObject: thisObject)
+                env[declaration.name] = copiedIfStruct(evaluate(rewritten, env: &env, thisObject: thisObject))
             } else {
-                env[declaration.name] = declaration.value.map { evaluate($0, env: &env, thisObject: thisObject) } ?? defaultValue(declaration.type)
+                env[declaration.name] = declaration.value.map { copiedIfStruct(evaluate($0, env: &env, thisObject: thisObject)) } ?? defaultValue(declaration.type)
             }
             unlinkCollectionAlias(declaration.name)
             for kind in ["HashSet", "Stack", "Queue", "List"] where declaration.type.hasPrefix(kind) || (declaration.value?.contains("new " + kind) ?? false) {
@@ -1843,7 +1918,7 @@ final class LocalInterpreter {
         default: break
         }
         for item in items {
-            env[variable] = item
+            env[variable] = copiedIfStruct(item)
             steps += 1
             if LocalCSharp.isStopRequested { error = "Остановлено пользователем"; break }
                 if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
@@ -2445,7 +2520,15 @@ final class LocalInterpreter {
         let shortName = name.split(separator: ".").last.map(String.init) ?? name
         var method: LocalMethod?
         var receiver = thisObject
-        if name.contains(".") {
+        if name.hasPrefix("base."), let thisObject {
+            var currentType = classes[thisObject.className]?.baseName
+            var visited = Set<String>()
+            while method == nil, let type = currentType, !visited.contains(type), let localClass = classes[type] {
+                visited.insert(type)
+                method = pickOverload(localClass.overloads[shortName] ?? [], arguments: arguments, namedArguments: namedArguments)
+                currentType = localClass.baseName
+            }
+        } else if name.contains(".") {
             let owner = String(name.split(separator: ".").first ?? "")
             if method == nil, let candidates = classes[owner]?.overloads[shortName] {
                 method = pickOverload(candidates, arguments: arguments, namedArguments: namedArguments)
@@ -2535,7 +2618,7 @@ final class LocalInterpreter {
                     env[parameter] = .array(extras)
                 }
             } else if let value = bound[index] {
-                env[parameter] = value
+                env[parameter] = copiedIfStruct(value)
             } else if index < method.parameterDefaults.count, !method.parameterDefaults[index].isEmpty {
                 env[parameter] = evaluate(method.parameterDefaults[index], env: &env, thisObject: receiver)
             } else {
@@ -2632,6 +2715,38 @@ final class LocalInterpreter {
     }
 
     fileprivate func hasClass(_ name: String) -> Bool { classes[name] != nil }
+    fileprivate func valueIsType(_ value: LocalValue, _ type: String) -> Bool {
+        switch type {
+        case "object": return { if case .null = value { return false }; return true }()
+        case "int", "long", "short", "byte": if case .int = value { return true }; return false
+        case "double", "float", "decimal": if case .double = value { return true }; if case .int = value { return true }; return false
+        case "bool": if case .bool = value { return true }; return false
+        case "string", "char": if case .string = value { return true }; return false
+        case "null": if case .null = value { return true }; return false
+        default: break
+        }
+        guard case .object(let object) = value else { return false }
+        var current: String? = object.className
+        var visited = Set<String>()
+        while let name = current, !visited.contains(name) {
+            if name == type { return true }
+            visited.insert(name)
+            guard let localClass = classes[name] else { break }
+            if localClass.interfaceNames.contains(type) { return true }
+            current = localClass.baseName
+        }
+        return false
+    }
+    fileprivate func copiedIfStruct(_ value: LocalValue) -> LocalValue {
+        if case .object(let object) = value, classes[object.className]?.kind == "struct" {
+            return .object(object.copied())
+        }
+        return value
+    }
+    fileprivate func baseClassName(of object: LocalObject?) -> String? {
+        guard let object else { return nil }
+        return classes[object.className]?.baseName
+    }
     fileprivate func staticValue(_ className: String, _ field: String) -> LocalValue? {
         guard let localClass = classes[className], localClass.staticFields[field] != nil else { return nil }
         if let stored = staticStorage[className]?[field] { return stored }
@@ -2688,11 +2803,33 @@ final class LocalInterpreter {
                 object.fields[field] = evaluate(initializer, env: &initEnv, thisObject: object)
             }
         }
-        if let constructor = pickOverload(classes[className]?.overloads[className] ?? [], arguments: arguments, namedArguments: namedArguments) {
-            var localEnv = bindParameters(constructor, arguments: arguments, receiver: object, namedArguments: namedArguments)
-            _ = execute(body: constructor.body, env: &localEnv, thisObject: object)
-        }
+        runConstructor(className: className, object: object, arguments: arguments, namedArguments: namedArguments, depth: 0)
         return .object(object)
+    }
+
+    private func runConstructor(className: String, object: LocalObject, arguments: [LocalValue], namedArguments: [(Int, String)] = [], depth: Int) {
+        guard depth < 32 else { return }
+        guard let constructor = pickOverload(classes[className]?.overloads[className] ?? [], arguments: arguments, namedArguments: namedArguments) else {
+            if let base = classes[className]?.baseName {
+                runConstructor(className: base, object: object, arguments: [], depth: depth + 1)
+            }
+            return
+        }
+        var localEnv = bindParameters(constructor, arguments: arguments, receiver: object, namedArguments: namedArguments)
+        if let baseInitializer = constructor.baseInitializer {
+            let baseArguments = baseInitializer.trimmingCharacters(in: .whitespaces).isEmpty
+                ? []
+                : splitTopLevel(baseInitializer, separator: ",").map { evaluate($0, env: &localEnv, thisObject: object) }
+            if let base = classes[className]?.baseName {
+                runConstructor(className: base, object: object, arguments: baseArguments, depth: depth + 1)
+            } else {
+                // : this(...) chains to another constructor of the same class.
+                runConstructor(className: className, object: object, arguments: baseArguments, depth: depth + 1)
+            }
+        } else if let base = classes[className]?.baseName {
+            runConstructor(className: base, object: object, arguments: [], depth: depth + 1)
+        }
+        _ = execute(body: constructor.body, env: &localEnv, thisObject: object)
     }
 
     fileprivate func propertyValue(_ object: LocalObject, _ name: String) -> LocalValue? {
@@ -2753,6 +2890,12 @@ final class LocalInterpreter {
                 }
             }
         }
+        if clean.hasPrefix("base."), let thisObject {
+            let name = String(clean.dropFirst(5))
+            if assignProperty(thisObject, name, value) { return }
+            thisObject.fields[name] = value
+            return
+        }
         if clean.hasPrefix("this."), let thisObject {
             let name = String(clean.dropFirst(5))
             if assignProperty(thisObject, name, value) { return }
@@ -2781,12 +2924,14 @@ final class LocalInterpreter {
             thisObject.fields[clean] = value
             return
         }
-        env[clean] = value
+        env[clean] = copiedIfStruct(value)
     }
 
     private func defaultValue(_ type: String) -> LocalValue {
         if type.hasSuffix("[]") || type.hasPrefix("List<") { return .array([]) }
         if type.hasPrefix("Dictionary<") { return .dictionary([:]) }
+        if type == "object" { return .null }
+        if classes[type] != nil { return makeObject(className: type) }
         switch type {
         case "double", "float": return .double(0)
         case "bool": return .bool(false)
@@ -2796,7 +2941,7 @@ final class LocalInterpreter {
     }
 
     private func parseDeclaration(_ statement: String) -> (type: String, name: String, value: String?)? {
-        let pattern = #"^(?:const\s+)?(int\[\]|double\[\]|string\[\]|bool\[\]|char\[\]|long\[\]|int|double|float|bool|string|char|long|short|byte|decimal|uint|ulong|var|List<[^>]+>|Dictionary<[^>]+>|HashSet<[^>]+>|Queue<[^>]+>|Stack<[^>]+>|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*(.+))?$"#
+        let pattern = #"^(?:const\s+)?(int\[\]|double\[\]|string\[\]|bool\[\]|char\[\]|long\[\]|int|double|float|bool|string|char|long|short|byte|decimal|uint|ulong|object|var|List<[^>]+>|Dictionary<[^>]+>|HashSet<[^>]+>|Queue<[^>]+>|Stack<[^>]+>|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*(.+))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]),
               let match = regex.firstMatch(in: statement, range: NSRange(statement.startIndex..., in: statement)),
               let typeRange = Range(match.range(at: 1), in: statement),
@@ -3247,6 +3392,30 @@ private struct ExpressionParser {
             else if match("<=") { left = .bool(left.number <= parseShift().number) }
             else if match(">") { left = .bool(left.number > parseShift().number) }
             else if match("<") { left = .bool(left.number < parseShift().number) }
+            else if matchWord("is") {
+                skipSpaces()
+                var negated = match("!")
+                if matchWord("not") { negated = true }
+                let type = parseName()
+                var matchesType = interpreter.valueIsType(left, type)
+                if negated { matchesType = !matchesType }
+                // Pattern variable: x is Player player
+                let saved = position
+                skipSpaces()
+                if position < chars.count && (chars[position].isLetter || chars[position] == "_") {
+                    let variable = parseName()
+                    if !variable.contains(".") && !["true", "false", "null"].contains(variable) {
+                        if matchesType && !negated { env[variable] = left }
+                    } else {
+                        position = saved
+                    }
+                }
+                left = .bool(matchesType)
+            }
+            else if matchWord("as") {
+                let type = parseName()
+                left = interpreter.valueIsType(left, type) ? left : .null
+            }
             else { break }
         }
         return left
@@ -3639,7 +3808,10 @@ private struct ExpressionParser {
                         }
                     }
                     if parts[0] == "this", let thisObject {
-                        return thisObject.fields[parts[1]] ?? .null
+                        return interpreter.propertyValue(thisObject, parts[1]) ?? thisObject.fields[parts[1]] ?? .null
+                    }
+                    if parts[0] == "base", let thisObject {
+                        return interpreter.propertyValue(thisObject, parts[1]) ?? thisObject.fields[parts[1]] ?? .null
                     }
                     if parts[1] == "Message", let stored = env[parts[0]], case .string(let message) = stored {
                         return .string(message)
@@ -4006,6 +4178,17 @@ private struct ExpressionParser {
             return false
         }
         position += tokenChars.count
+        return true
+    }
+
+    private mutating func matchWord(_ word: String) -> Bool {
+        skipSpaces()
+        let wordChars = Array(word)
+        guard position + wordChars.count <= chars.count else { return false }
+        for offset in wordChars.indices where chars[position + offset] != wordChars[offset] { return false }
+        let after = position + wordChars.count
+        if after < chars.count && (chars[after].isLetter || chars[after].isNumber || chars[after] == "_") { return false }
+        position = after
         return true
     }
 

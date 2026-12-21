@@ -14,7 +14,8 @@ Thematic checklist only. No book text is copied into the app or repository.
 ## OOP
 - Classes, objects, fields, custom/auto properties, expression-bodied members, constructors: local yes
 - Inheritance, virtual/override: partial
-- Interfaces, abstract, static, enum: partial
+- Interfaces with LOCAL013 implementation check, struct value copy, base method/ctor, is/as: local yes
+- Abstract, static, enum: partial
 - Generics: List/Dictionary/HashSet/Queue/Stack partial
 
 ## Collections
