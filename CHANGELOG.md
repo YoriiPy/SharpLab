@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.4.0
+- Keyboard layer cycle Лат→Код→Рус, swipe-up alternatives on symbol strip (;+newline, =→==, /→//), Tab snippet expansion (cw/if/for/fore/while/prop/cls/void/try), error tick strip on editor right edge.
+
 ## 5.3.0
 - Grok spec priorities: SharpLab Dark/Light and Horror Ink themes, keyboard heights to landscape ~150pt/portrait ~210pt presets, accent semicolon key, breadcrumbs file>type>method without namespace, 5-row IntelliSense popup, WriteLine ranked first after Console., Run renamed Пуск, DEVICE_CHECK.txt.
 

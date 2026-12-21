@@ -524,6 +524,7 @@ struct WorkspaceView: View {
                 }
             )
             lineNumbers
+            errorStrip
             intelliSenseOverlay(landscape: landscape)
         }
     }
@@ -675,6 +676,28 @@ struct WorkspaceView: View {
             .frame(width: 34, alignment: .trailing)
             .offset(y: 12 - editorScrollY)
             .allowsHitTesting(false)
+    }
+
+    private var errorStrip: some View {
+        GeometryReader { geometry in
+            let totalLines = max(1, text.components(separatedBy: "\n").count)
+            ZStack(alignment: .topTrailing) {
+                ForEach(diagnostics.filter { $0.path == current?.relativePath }) { item in
+                    Button { command = .goToLine(item.line) } label: {
+                        Rectangle()
+                            .fill(item.severity == "Error" ? Color.red : Color.yellow)
+                            .frame(width: 3, height: 8)
+                            .frame(width: 20, height: 14, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(y: geometry.size.height * CGFloat(max(0, item.line - 1)) / CGFloat(totalLines))
+                    .accessibilityLabel("Проблема на строке \(item.line)")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        }
+        .allowsHitTesting(!diagnostics.isEmpty)
     }
 
     private var bottomBar: some View {

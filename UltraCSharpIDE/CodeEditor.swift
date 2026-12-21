@@ -380,6 +380,32 @@ struct CodeEditor: UIViewRepresentable {
 
         private func keyboardInsert(_ text: String) {
             guard let view = textView else { return }
+            if text == "    " {
+                let ns = view.text as NSString
+                let cursor = min(view.selectedRange.location, ns.length)
+                let before = ns.substring(to: cursor)
+                let word = before.components(separatedBy: CharacterSet.alphanumerics.inverted).last ?? ""
+                let snippets: [String: (String, Int)] = [
+                    "cw": ("Console.WriteLine();", -2),
+                    "if": ("if () {\n    \n}", -11),
+                    "for": ("for (int i = 0; i < 10; i++) {\n    \n}", -6),
+                    "fore": ("foreach (var item in items) {\n    \n}", -6),
+                    "while": ("while () {\n    \n}", -11),
+                    "prop": ("public int  { get; set; }", -16),
+                    "cls": ("class \n{\n    \n}", -13),
+                    "void": ("void ()\n{\n    \n}", -13),
+                    "try": ("try {\n    \n} catch (Exception ex) {\n    Console.WriteLine(ex.Message);\n}", -64)
+                ]
+                if let snippet = snippets[word] {
+                    let start = cursor - (word as NSString).length
+                    view.selectedRange = NSRange(location: start, length: (word as NSString).length)
+                    view.insertText(snippet.0)
+                    move(view, offset: snippet.1 + 1)
+                    return
+                }
+                view.insertText(text)
+                return
+            }
             if text == "\n" {
                 _ = textView(view, shouldChangeTextIn: view.selectedRange, replacementText: "\n")
                 return
@@ -796,24 +822,36 @@ final class SharpKeyboardView: UIView {
             ("_", .symbol, "_"), ("\"", .symbol, "\""), ("'", .symbol, "'"), (":", .symbol, ":")
         ]
         let keys = symbols.map { item in
-            makeKey(item.0, kind: item.1) { [weak self] in self?.onInsert(item.2) }
+            let key = makeKey(item.0, kind: item.1) { [weak self] in self?.onInsert(item.2) }
+            key.accessibilityIdentifier = item.2
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(symbolSwipedUp(_:)))
+            swipe.direction = .up
+            key.addGestureRecognizer(swipe)
+            return key
         }
         return row(keys, height: stripHeight)
+    }
+
+    @objc private func symbolSwipedUp(_ recognizer: UISwipeGestureRecognizer) {
+        guard let raw = recognizer.view?.accessibilityIdentifier else { return }
+        haptic.impactOccurred(intensity: 0.7)
+        let alternates: [String: String] = ["=": "==", "!": "!=", ".": "?.", ",": ":", "{}": "{\n    \n}", "()": "{\n    \n}", "[]": "<>", "=>": "==", "&&": "||", "+": "++", "-": "--", "*": "*=", "/": "//", "_": "__", "\"": "\"\"", "'": "\"", ":": "::", ";": ";\n"]
+        onInsert(alternates[raw] ?? raw)
     }
 
     private func bottomRow() -> UIStackView {
         let modeTitle: String
         switch mode {
-        case .en: modeTitle = "RU"
-        case .ru: modeTitle = "123"
-        case .symbols: modeTitle = "EN"
+        case .en: modeTitle = "Код"
+        case .symbols: modeTitle = "Рус"
+        case .ru: modeTitle = "Лат"
         }
         let modeKey = makeKey(modeTitle, kind: .mode, weight: 1.15) { [weak self] in
             guard let self else { return }
             switch self.mode {
-            case .en: self.mode = .ru
-            case .ru: self.mode = .symbols
-            case .symbols: self.mode = .en
+            case .en: self.mode = .symbols
+            case .symbols: self.mode = .ru
+            case .ru: self.mode = .en
             }
             self.rebuild()
         }
