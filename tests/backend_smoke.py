@@ -25,6 +25,13 @@ def main():
     ms, result = post("api/rename", {"files":[{"path":"Program.cs","text":code}],"path":"Program.cs","position":code.rindex("Heal")+2,"newName":"Cure"})
     assert "Cure" in result[0]["text"] and "Heal" not in result[0]["text"], result
     print("rename ok", ms, "ms")
+    ms, result = post("api/diagnostics", {"files":[{"path":"Program.cs","text":"using System; class P{static void Main(){int x = ;}}"}]})
+    assert result and result[0]["code"] == "CS1525" and result[0]["length"] >= 1, result
+    print("diagnostics span ok", ms, "ms", result[0]["code"], result[0]["start"], result[0]["length"])
+    net = "using System; using System.Net.Http; class P{static void Main(){try{var c=new HttpClient();Console.WriteLine(c.GetStringAsync(\"http://example.com\").Result.Length);}catch{Console.WriteLine(\"blocked\");}}}"
+    ms, result = post("api/run", {"files":[{"path":"Program.cs","text":net}],"stdin":""})
+    assert "blocked" in result["stdout"], result
+    print("network sandbox ok", ms, "ms")
 
 if __name__ == "__main__":
     main()
