@@ -28,25 +28,69 @@ final class ProjectStore: ObservableObject {
     }
 
     @discardableResult
-    func createProject(name: String) -> IDEProject {
+    func createProject(name: String, template: String = "Console") -> IDEProject {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let project = IDEProject(name: clean.isEmpty ? "Новый проект" : clean)
         let url = projectURL(project)
         try? fm.createDirectory(at: url, withIntermediateDirectories: true)
-        let program = """
-        using System;
+        let program: String
+        switch template {
+        case "Game":
+            program = """
+            using System;
+            using System.Collections.Generic;
 
-        namespace \(sanitizedNamespace(project.name))
-        {
+            class Player
+            {
+                public string Name { get; set; }
+                public int Health { get; set; }
+                public Player(string name) { Name = name; Health = 100; }
+                public void Heal(int amount) { Health += amount; }
+            }
+
             static class Program
             {
                 static void Main()
                 {
-                    Console.WriteLine("Hello, C#!");
+                    var player = new Player("Герой");
+                    player.Heal(20);
+                    Console.WriteLine($"{player.Name}: {player.Health} HP");
                 }
             }
+            """
+        case "Collections":
+            program = """
+            using System;
+            using System.Collections.Generic;
+
+            static class Program
+            {
+                static void Main()
+                {
+                    var items = new List<string> { "меч", "щит", "зелье" };
+                    foreach (var item in items) Console.WriteLine(item);
+                    var prices = new Dictionary<string, int>();
+                    prices["меч"] = 50;
+                    Console.WriteLine($"Меч: {prices["меч"]}");
+                }
+            }
+            """
+        default:
+            program = """
+            using System;
+
+            namespace \(sanitizedNamespace(project.name))
+            {
+                static class Program
+                {
+                    static void Main()
+                    {
+                        Console.WriteLine("Hello, C#!");
+                    }
+                }
+            }
+            """
         }
-        """
         try? program.write(to: url.appendingPathComponent("Program.cs"), atomically: true, encoding: .utf8)
         let csproj = """
         <Project Sdk="Microsoft.NET.Sdk">
@@ -90,6 +134,7 @@ final class ProjectStore: ObservableObject {
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
             guard values?.isRegularFile == true else { continue }
             let relative = url.path.replacingOccurrences(of: base.path + "/", with: "")
+            if relative.hasPrefix(".sharplab-backup/") { continue }
             result.append(ProjectFile(relativePath: relative))
         }
         return result.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
@@ -103,6 +148,11 @@ final class ProjectStore: ObservableObject {
     func write(_ text: String, to file: ProjectFile, in project: IDEProject) {
         let url = projectURL(project).appendingPathComponent(file.relativePath)
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let old = try? String(contentsOf: url, encoding: .utf8), old != text {
+            let backup = projectURL(project).appendingPathComponent(".sharplab-backup").appendingPathComponent(file.relativePath + ".bak")
+            try? fm.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? old.write(to: backup, atomically: true, encoding: .utf8)
+        }
         try? text.write(to: url, atomically: true, encoding: .utf8)
     }
 

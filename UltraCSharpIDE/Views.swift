@@ -7,6 +7,7 @@ struct HomeView: View {
     @State private var showingCreate = false
     @State private var showingSettings = false
     @State private var newName = ""
+    @State private var template = "Console"
 
     private var filtered: [IDEProject] {
         store.projects.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
@@ -62,10 +63,9 @@ struct HomeView: View {
             }
             .alert("Новый проект", isPresented: $showingCreate) {
                 TextField("Название", text: $newName)
-                Button("Создать") {
-                    _ = store.createProject(name: newName)
-                    newName = ""
-                }
+                Button("Консоль") { _ = store.createProject(name: newName, template: "Console"); newName = "" }
+                Button("Игра / Player") { _ = store.createProject(name: newName, template: "Game"); newName = "" }
+                Button("Коллекции") { _ = store.createProject(name: newName, template: "Collections"); newName = "" }
                 Button("Отмена", role: .cancel) { newName = "" }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
@@ -207,6 +207,10 @@ struct WorkspaceView: View {
     @State private var locations: [LocationItem] = []
     @State private var analyzeCache: [Int: (diagnostics: [DiagnosticItem], completions: [CompletionItem])] = [:]
     @State private var runCache: [Int: RunResult] = [:]
+    @State private var symbolRename = ""
+    @State private var showingSymbolRename = false
+    @State private var quickInfo = ""
+    @State private var showingQuickInfo = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -272,11 +276,22 @@ struct WorkspaceView: View {
         }
         .onAppear {
             reloadFiles()
-            if let first = files.first(where: { $0.name == "Program.cs" }) ?? files.first {
-                open(first)
-            }
+            restoreSession()
         }
-        .onDisappear { saveCurrent() }
+        .onDisappear {
+            saveCurrent()
+            saveSession()
+        }
+        .alert("Переименовать символ", isPresented: $showingSymbolRename) {
+            TextField("Новое имя", text: $symbolRename)
+            Button("Переименовать везде") { renameSymbol() }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Quick Info", isPresented: $showingQuickInfo) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(quickInfo)
+        }
     }
 
     private var tabBar: some View {
@@ -515,6 +530,40 @@ struct WorkspaceView: View {
                         }
                     }
                 }
+                Section("Поиск по проекту") {
+                    ForEach(Array(LocalCSharp.search(files: sourcePayloads(), query: searchText).enumerated()), id: \.offset) { _, result in
+                        Button {
+                            if let file = files.first(where: { $0.relativePath == result.path }) { open(file) }
+                            showSearch = false
+                            command = .goToLine(result.line)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(result.path):\(result.line)").font(.caption.weight(.bold))
+                                Text(result.preview).font(.caption.monospaced()).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                Section("Локальный рефакторинг") {
+                    Button("Quick Info о символе") {
+                        quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: cursor)
+                        showSearch = false
+                        showingQuickInfo = true
+                    }
+                    Button("Переименовать символ везде") {
+                        symbolRename = currentWord()
+                        showSearch = false
+                        showingSymbolRename = true
+                    }
+                }
+                Section("Сниппеты") {
+                    Button("Console.WriteLine") { command = .insert("Console.WriteLine();"); showSearch = false }
+                    Button("if") { command = .insert("if () {\n    \n}"); showSearch = false }
+                    Button("for") { command = .insert("for (int i = 0; i < 10; i++) {\n    \n}"); showSearch = false }
+                    Button("foreach") { command = .insert("foreach (var item in items) {\n    \n}"); showSearch = false }
+                    Button("class") { command = .insert("class NewClass\n{\n    \n}"); showSearch = false }
+                    Button("try/catch") { command = .insert("try {\n    \n} catch (Exception ex) {\n    Console.WriteLine(ex.Message);\n}"); showSearch = false }
+                }
                 Section("Файл") {
                     Button("Переименовать текущий файл") {
                         renameName = current?.relativePath ?? ""
@@ -536,18 +585,64 @@ struct WorkspaceView: View {
         files = store.files(in: project)
     }
 
-    private func open(_ file: ProjectFile) {
+    private func open(_ file: ProjectFile, restoreCursor: Int = 0) {
         saveCurrent()
         current = file
         if !openFiles.contains(file) { openFiles.append(file) }
         text = store.read(file, in: project)
-        cursor = 0
+        cursor = max(0, min(restoreCursor, (text as NSString).length))
         completions = []
+        saveSession()
+        scheduleAnalysis()
+    }
+
+    private var sessionKey: String { "sharplab-session-\(project.id.uuidString)" }
+
+    private func saveSession() {
+        let data: [String: Any] = [
+            "open": openFiles.map { $0.relativePath },
+            "current": current?.relativePath ?? "",
+            "cursor": cursor,
+            "stdin": stdin
+        ]
+        UserDefaults.standard.set(data, forKey: sessionKey)
+    }
+
+    private func restoreSession() {
+        if let data = UserDefaults.standard.dictionary(forKey: sessionKey),
+           let openPaths = data["open"] as? [String], !openPaths.isEmpty {
+            openFiles = openPaths.compactMap { path in files.first { $0.relativePath == path } }
+            stdin = data["stdin"] as? String ?? ""
+            let currentPath = data["current"] as? String ?? ""
+            let savedCursor = data["cursor"] as? Int ?? 0
+            if let file = openFiles.first(where: { $0.relativePath == currentPath }) ?? openFiles.first {
+                open(file, restoreCursor: savedCursor)
+                return
+            }
+        }
+        if let first = files.first(where: { $0.name == "Program.cs" }) ?? files.first {
+            open(first)
+        }
+    }
+
+    private func renameSymbol() {
+        let oldName = currentWord()
+        let newName = symbolRename.trimmingCharacters(in: .whitespaces)
+        guard !oldName.isEmpty, !newName.isEmpty, oldName != newName else { return }
+        let renamed = LocalCSharp.rename(files: sourcePayloads(), oldName: oldName, newName: newName)
+        for payload in renamed {
+            if let file = files.first(where: { $0.relativePath == payload.path }) {
+                store.write(payload.text, to: file, in: project)
+                if file == current { text = payload.text }
+            }
+        }
+        status = "Символ \(oldName) переименован в \(newName) локально"
         scheduleAnalysis()
     }
 
     private func close(_ file: ProjectFile) {
         openFiles.removeAll { $0 == file }
+        saveSession()
         if current == file, let next = openFiles.first {
             open(next)
         }

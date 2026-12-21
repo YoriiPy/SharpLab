@@ -182,6 +182,48 @@ enum LocalCSharp {
         return Array(result.prefix(200))
     }
 
+    static func rename(files: [SourcePayload], oldName: String, newName: String) -> [SourcePayload] {
+        guard !oldName.isEmpty, !newName.isEmpty,
+              let regex = try? NSRegularExpression(pattern: "\\b" + NSRegularExpression.escapedPattern(for: oldName) + "\\b") else { return files }
+        return files.map { file in
+            SourcePayload(path: file.path, text: regex.stringByReplacingMatches(in: file.text, range: NSRange(file.text.startIndex..., in: file.text), withTemplate: newName))
+        }
+    }
+
+    static func quickInfo(files: [SourcePayload], text: String, cursor: Int) -> String {
+        let word = wordAt(text: text, cursor: cursor)
+        if let doc = documentation.first(where: { $0.title == word || $0.title.hasSuffix("." + word) }) {
+            return "\(doc.title)\n\(doc.signature)\n\n\(doc.text)"
+        }
+        let classes = parseClasses(files)
+        if let localClass = classes[word] {
+            let fields = localClass.fields.keys.sorted().joined(separator: ", ")
+            let methods = localClass.methods.values.map { "\($0.name)(\($0.parameters.joined(separator: ", ")))" }.sorted().joined(separator: ", ")
+            return "class \(word)" + (localClass.baseName.map { " : \($0)" } ?? "") + "\nПоля: \(fields.isEmpty ? "—" : fields)\nМетоды: \(methods.isEmpty ? "—" : methods)"
+        }
+        for localClass in classes.values {
+            if let method = localClass.methods[word] {
+                return "\(localClass.name).\(method.name)(\(method.parameters.joined(separator: ", ")))\nЛокальный метод проекта."
+            }
+            if let type = localClass.fields[word] {
+                return "\(type) \(localClass.name).\(word)\nЛокальное поле или свойство проекта."
+            }
+        }
+        return word.isEmpty ? "Поставь курсор на символ." : "\(word)\nЛокальная информация не найдена. Онлайн Roslyn даст полную справку."
+    }
+
+    static func search(files: [SourcePayload], query: String) -> [(path: String, line: Int, preview: String)] {
+        guard !query.isEmpty else { return [] }
+        var result: [(String, Int, String)] = []
+        for file in files {
+            for (index, line) in file.text.components(separatedBy: "\n").enumerated() where line.localizedCaseInsensitiveContains(query) {
+                result.append((file.path, index + 1, line.trimmingCharacters(in: .whitespaces)))
+                if result.count >= 100 { return result }
+            }
+        }
+        return result
+    }
+
     static func run(files: [SourcePayload], stdin: String) -> RunResult {
         let started = Date()
         let interpreter = LocalInterpreter(files: files, stdin: stdin)
