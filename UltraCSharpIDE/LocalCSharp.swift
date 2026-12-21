@@ -305,6 +305,7 @@ enum LocalCSharp {
             ("Инициализатор поля", "using System; class Player{public int Health=100; public void Hit(){Health-=30;}} class P{static void Main(){var p=new Player(); p.Hit(); Console.WriteLine(p.Health);}}", "70"),
             ("Enum значения", "using System; enum Color{Red=5,Green,Blue} class P{static void Main(){Console.WriteLine((int)Color.Green);}}", "6"),
             ("Комментарии", "using System; class P{static void Main(){// } скобка в комментарии\nConsole.WriteLine(1); /* ; */ Console.WriteLine(2);}}", "1\n2"),
+            ("WriteLine формат", "using System; class P{static void Main(){Console.WriteLine(\"hp={0} mp={1}\", 100, 50);}}", "hp=100 mp=50"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -670,7 +671,16 @@ final class LocalInterpreter {
         if trimmed.hasPrefix("Console.WriteLine") || trimmed.hasPrefix("Console.Write") {
             let isLine = trimmed.hasPrefix("Console.WriteLine")
             let expr = parenthesized(trimmed) ?? ""
-            let value = expr.isEmpty ? "" : evaluate(expr, env: &env, thisObject: thisObject).text
+            let args = splitTopLevel(expr, separator: ",")
+            var value = ""
+            if args.count > 1 {
+                value = evaluate(args[0], env: &env, thisObject: thisObject).text
+                for (index, arg) in args.dropFirst().enumerated() {
+                    value = value.replacingOccurrences(of: "{\(index)}", with: evaluate(arg, env: &env, thisObject: thisObject).text)
+                }
+            } else {
+                value = expr.isEmpty ? "" : evaluate(expr, env: &env, thisObject: thisObject).text
+            }
             output += value + (isLine ? "\n" : "")
             return .normal
         }
