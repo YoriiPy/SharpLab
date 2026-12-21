@@ -1,4 +1,22 @@
 import Foundation
+import Network
+
+final class NetworkMonitor {
+    static let shared = NetworkMonitor()
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var satisfied = true
+    var isSatisfied: Bool {
+        lock.lock(); defer { lock.unlock() }; return satisfied
+    }
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            lock.lock(); satisfied = path.status == .satisfied; lock.unlock()
+        }
+        monitor.start(queue: DispatchQueue(label: "sharplab.network"))
+    }
+}
 
 enum BackendError: LocalizedError {
     case badURL

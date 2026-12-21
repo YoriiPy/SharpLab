@@ -376,6 +376,8 @@ struct WorkspaceView: View {
     @State private var goLine = ""
     @State private var status = "Локальный редактор"
     @State private var analysisTask: Task<Void, Never>?
+    @State private var serverFailures = 0
+    @State private var serverBackoffUntil = Date.distantPast
     @State private var locations: [LocationItem] = []
     @State private var analyzeCache: [String: (diagnostics: [DiagnosticItem], completions: [CompletionItem])] = [:]
     @State private var runCache: [Int: RunResult] = [:]
@@ -1485,7 +1487,7 @@ struct WorkspaceView: View {
                 status = "Готово"
                 return
             }
-            if store.settings.offlineMode == true {
+            if store.settings.offlineMode == true || !NetworkMonitor.shared.isSatisfied || Date() < serverBackoffUntil {
                 status = "Готово"
                 return
             }
@@ -1501,8 +1503,12 @@ struct WorkspaceView: View {
                 completions = mergeCompletions(local: localCompletions, server: result.completions)
                 if analyzeCache.count > 60 { analyzeCache.removeAll() }
                 analyzeCache[cacheKey] = (result.diagnostics, result.completions)
+                serverFailures = 0
+                serverBackoffUntil = .distantPast
                 status = "Готово"
             } catch {
+                serverFailures += 1
+                serverBackoffUntil = Date().addingTimeInterval(min(60, Double(1 << min(serverFailures, 6))))
                 diagnostics = LocalCSharp.diagnostics(files: payloads)
                 completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
                 status = "Готово"
@@ -1621,7 +1627,7 @@ struct WorkspaceView: View {
             showRunResult(localResult)
             return
         }
-        if store.settings.offlineMode == true {
+        if store.settings.offlineMode == true || !NetworkMonitor.shared.isSatisfied {
             console = "Этот фрагмент на телефоне исполнить нельзя, сети нет."
             return
         }

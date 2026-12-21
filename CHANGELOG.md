@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 8.3.0
+- NWPathMonitor gates server analysis and unsupported-code server runs when the network path is unsatisfied, without showing a mode indicator in the editor.
+- Failed server analysis backs off exponentially up to 60 seconds; local diagnostics and completions keep working.
+
 ## 8.2.0
 - Hardware keyboard shortcuts: Cmd+R run/stop, Cmd+S save, Cmd+F find, Cmd+/ comment, Cmd+D duplicate line, Cmd+Shift+K delete line.
 
