@@ -407,7 +407,7 @@ enum LocalCSharp {
         var typed = ""
 
         // Member access: Owner. or Owner.Ty — popup immediately, locally.
-        let memberPattern = #"([A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)?$"#
+        let memberPattern = #"([A-Za-z_][A-Za-z0-9_]*(?:\s*\??\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*\??\.\s*([A-Za-z_][A-Za-z0-9_]*)?$"#
         var isMemberAccess = false
         if let regex = try? NSRegularExpression(pattern: memberPattern),
            let match = regex.firstMatch(in: cleanPrefix, range: NSRange(cleanPrefix.startIndex..., in: cleanPrefix)),
@@ -459,8 +459,10 @@ enum LocalCSharp {
                     currentType = localClass.baseName
                 }
             }
-            candidates += ["ToString", "Equals", "GetHashCode", "GetType"].map {
-                Candidate(display: $0, insert: $0 + "()", detail: "object.\($0)() — есть у каждого объекта", kind: "method", cursorOffset: -1, boost: 5)
+            if resolvedType != nil {
+                candidates += ["ToString", "Equals", "GetHashCode", "GetType"].map {
+                    Candidate(display: $0, insert: $0 + "()", detail: "object.\($0)() — есть у каждого объекта", kind: "method", cursorOffset: -1, boost: 5)
+                }
             }
         } else {
             // Plain word completion. Nothing typed = no popup, like a real IDE.
@@ -504,6 +506,10 @@ enum LocalCSharp {
         }
 
         let lowered = typed.lowercased()
+        func isCamelMatch(_ display: String, typed: String) -> Bool {
+            let initials = display.filter { $0.isUppercase }
+            return typed.count >= 2 && initials.lowercased().hasPrefix(typed.lowercased())
+        }
         func score(_ candidate: Candidate) -> Int {
             let name = candidate.display.lowercased()
             var value = candidate.boost * 10
@@ -511,6 +517,7 @@ enum LocalCSharp {
             else if name == lowered { value -= 100 }
             else if name.hasPrefix(lowered) { value -= 50 }
             else if name.contains(lowered) { value -= 10 }
+            else if isCamelMatch(candidate.display, typed: typed) { value -= 30 }
             else { value += 1000 }
             let frequency: [String: Int] = ["writeline": -34, "write": -24, "readline": -18, "console": -28, "console.writeline": -34, "add": -12, "count": -10, "containskey": -10, "trygetvalue": -8]
             if let frequent = frequency[name] { value += frequent }
@@ -529,7 +536,7 @@ enum LocalCSharp {
         }
         var seen = Set<String>()
         let ranked = candidates
-            .filter { typed.isEmpty || $0.display.lowercased().contains(lowered) }
+            .filter { typed.isEmpty || $0.display.lowercased().contains(lowered) || isCamelMatch($0.display, typed: typed) }
             .sorted { left, right in
                 let leftScore = score(left)
                 let rightScore = score(right)
@@ -539,7 +546,7 @@ enum LocalCSharp {
             }
             .filter { seen.insert($0.display).inserted }
         _ = isMemberAccess
-        return ranked.prefix(24).map {
+        return ranked.prefix(50).map {
             CompletionItem(displayText: $0.display, insertText: $0.insert, detail: $0.detail, kind: $0.kind, cursorOffset: $0.cursorOffset)
         }
     }
@@ -900,6 +907,8 @@ enum LocalCSharp {
             ("null сравнение", "using System; class Player{} class P{static void Main(){var p=new Player(); Console.WriteLine(p==null); Console.WriteLine(p!=null);}}", "False\nTrue"),
             ("Короткое замыкание интерпретатор", "using System; class P{static bool Boom(){Console.WriteLine(\"boom\"); return true;} static void Main(){Console.WriteLine(false && Boom()); Console.WriteLine(true || Boom()); Console.WriteLine(true ? 1 : Boom() ? 2 : 3);}}", "False\nTrue\n1"),
             ("Throw через метод", "using System; class P{static void Boom(){throw new Exception(\"x\");} static void Main(){try{Boom();}catch{Console.WriteLine(\"поймал\");}}}", "поймал"),
+            ("Math.Round банковское", "using System; class P{static void Main(){Console.WriteLine(Math.Round(2.5)); Console.WriteLine(Math.Round(3.5)); Console.WriteLine(Convert.ToInt32(2.5));}}", "2\n4\n2"),
+            ("Parse падает", "using System; class P{static void Main(){try{int.Parse(\"abc\");}catch{Console.WriteLine(\"FormatException\");}}}", "FormatException"),
             ("Vec3 учебный", "using System; class P{static void Main(){var a=new Vec3(3,4,0); var b=new Vec3(0,0,0); Console.WriteLine(a.Length); Console.WriteLine(Vec3.Distance(a,b)); var n=a.Normalized(); Console.WriteLine(n.x);}}", "5\n5\n0.6"),
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
@@ -1744,7 +1753,7 @@ final class LocalInterpreter {
             case "Min": return .double(values.min() ?? 0)
             case "Pow": return .double(pow(values.first ?? 0, values.dropFirst().first ?? 0))
             case "Sqrt": return .double(sqrt(values.first ?? 0))
-            case "Round": return .double((values.first ?? 0).rounded())
+            case "Round": return .double((values.first ?? 0).rounded(.toNearestOrEven))
             case "Floor": return .double(floor(values.first ?? 0))
             case "Ceiling": return .double(ceil(values.first ?? 0))
             case "Sign": return .int((values.first ?? 0) > 0 ? 1 : ((values.first ?? 0) < 0 ? -1 : 0))
@@ -1758,8 +1767,19 @@ final class LocalInterpreter {
             default: return .null
             }
         }
-        if name == "Convert.ToInt32" || name == "Convert.ToInt64" || name == "int.Parse" || name == "long.Parse" {
-            let number = arguments.first?.number ?? 0
+        if name == "int.Parse" || name == "long.Parse" {
+            let text = (arguments.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            if let value = Int(text) { return .int(value) }
+            pendingThrown = "FormatException: \(text)"
+            return .int(0)
+        }
+        if name == "Convert.ToInt32" || name == "Convert.ToInt64" {
+            if case .string(let text) = arguments.first ?? .null {
+                if let value = Int(text.trimmingCharacters(in: .whitespaces)) { return .int(value) }
+                pendingThrown = "FormatException: \(text)"
+                return .int(0)
+            }
+            let number = (arguments.first?.number ?? 0).rounded(.toNearestOrEven)
             if number.isNaN { return .int(0) }
             return .int(Int(min(max(number, Double(Int.min)), Double(Int.max))))
         }
@@ -1784,7 +1804,13 @@ final class LocalInterpreter {
             default: return .null
             }
         }
-        if name == "Convert.ToDouble" || name == "double.Parse" {
+        if name == "double.Parse" {
+            let text = (arguments.first?.text ?? "").trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+            if let value = Double(text) { return .double(value) }
+            pendingThrown = "FormatException: \(text)"
+            return .double(0)
+        }
+        if name == "Convert.ToDouble" {
             return .double(arguments.first?.number ?? 0)
         }
         if name == "bool.Parse" {

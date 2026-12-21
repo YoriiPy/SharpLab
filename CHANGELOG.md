@@ -1,5 +1,10 @@
 # SharpLab changelog
 
+## 8.10.0
+- Completions: ?. opens the member list, unknown owners get an empty list instead of object methods, CamelCase matching (WL finds WriteLine), cap raised to 50.
+- Math.Round and Convert.ToInt32 use banker's rounding like C#; int.Parse/double.Parse/Convert from bad text throw FormatException instead of silently returning 0.
+- Console sheet uses theme colors and medium/large detents; deleting the current file no longer resurrects it on the next save.
+
 ## 8.9.0
 - Audit P0 local C#: recursion depth limit 256, exception propagation through methods/loops/finally and uncaught throw exit code, identity equality so player == null works, true short-circuit for &&, ||, ?: and ?? in the interpreter.
 - Bytecode fast path no longer handles division/remainder or large values, so 5/2 is integer 2; output capped at 64K, strings at 1M, arrays at 100K, total Sleep budget 2 seconds, local wall-clock deadline 5 seconds.

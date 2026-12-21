@@ -1183,9 +1183,19 @@ struct WorkspaceView: View {
                     }
                     .swipeActions {
                         Button(role: .destructive) {
+                            let wasCurrent = current == file
                             store.deleteFile(file, in: project)
                             openFiles.removeAll { $0 == file }
                             reloadFiles()
+                            if wasCurrent {
+                                current = nil
+                                text = ""
+                                dirty = false
+                                if let next = files.first(where: { $0.isCode }) ?? files.first {
+                                    open(next)
+                                }
+                            }
+                            saveSession()
                         } label: { Label("Удалить", systemImage: "trash") }
                     }
                 }
@@ -1249,8 +1259,8 @@ struct WorkspaceView: View {
                         .padding()
                         .id("console-bottom")
                 }
-                .background(Color.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 14))
-                .foregroundStyle(.green)
+                .background(store.settings.theme.bg.color, in: RoundedRectangle(cornerRadius: 14))
+                .foregroundStyle(store.settings.theme.string.color)
                 .onChange(of: console) { _, _ in
                     withAnimation { proxy.scrollTo("console-bottom", anchor: .bottom) }
                 }
@@ -1280,7 +1290,7 @@ struct WorkspaceView: View {
             .padding()
             .navigationTitle("Консоль")
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
     }
 
     private var searchSheet: some View {
