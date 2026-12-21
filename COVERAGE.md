@@ -1,0 +1,30 @@
+# SharpLab C# coverage checklist
+
+Thematic checklist only. No book text is copied into the app or repository.
+
+## Basics
+- Variables, types, operators, if/else, switch, loops: local interpreter yes
+- Methods, parameters, return: yes
+- Strings and interpolation: yes, expanding
+- Arrays: yes
+
+## OOP
+- Classes, objects, fields, properties, constructors: yes
+- Inheritance, virtual/override: partial
+- Interfaces, abstract, static, enum: partial
+- Generics: List/Dictionary/HashSet/Queue/Stack partial
+
+## Collections
+- List, Dictionary, HashSet, Queue, Stack: local yes
+- LINQ Where/Select/OrderBy/Any/All/First/Sum/Average/Min/Max/Count: local yes
+
+## Exceptions
+- try/catch/finally/throw: local partial, propagation through methods still limited
+
+## Files, threads, async
+- File IO and threads: server run only, not local sandbox
+- async/await, Task.Delay: local simplified synchronous form
+- Web and Entity Framework: server topics, not local iPhone execution
+
+## Remaining
+- AST interpreter, reference semantics, overloads, static storage, exception propagation, interfaces implementation checks
