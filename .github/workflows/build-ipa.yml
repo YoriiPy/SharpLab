@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.4.2
-          name: SharpLab 2.4.2
-          body: "SharpLab latest — problems badge on console button."
+          tag_name: v2.4.3
+          name: SharpLab 2.4.3
+          body: "SharpLab latest — local docs for HashSet, Queue, Stack, StringBuilder, TryParse."
           files: SharpLab.ipa
