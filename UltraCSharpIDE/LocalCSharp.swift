@@ -80,6 +80,12 @@ struct LocalMethod {
     let body: String
 }
 
+struct LocalProperty {
+    let type: String
+    var getter: String?
+    var setter: String?
+}
+
 struct LocalClass {
     let name: String
     var baseName: String?
@@ -88,6 +94,7 @@ struct LocalClass {
     var methods: [String: LocalMethod] = [:]
     var overloads: [String: [LocalMethod]] = [:]
     var staticFields: [String: String] = [:]
+    var properties: [String: LocalProperty] = [:]
 }
 
 enum LocalCSharp {
@@ -1001,6 +1008,10 @@ enum LocalCSharp {
             ("Stack Peek и HashSet", "using System; using System.Collections.Generic; class P{static void Main(){var s=new Stack<int>(); s.Push(1); s.Push(2); Console.WriteLine(s.Peek()); var set=new HashSet<int>(); Console.WriteLine(set.Add(7)); Console.WriteLine(set.Add(7)); Console.WriteLine(set.Count);}}", "2\nTrue\nFalse\n1"),
             ("Dictionary Add и Remove", "using System; using System.Collections.Generic; class P{static void Main(){var d=new Dictionary<string,int>(); d.Add(\"hp\",100); try{d.Add(\"hp\",50);}catch{Console.WriteLine(\"dup\");} Console.WriteLine(d.Remove(\"mp\")); Console.WriteLine(d[\"hp\"]);}}", "dup\nFalse\n100"),
             ("Math.Round цифры и bool.Parse", "using System; class P{static void Main(){Console.WriteLine(Math.Round(1.2345,2)); try{bool.Parse(\"abc\");}catch{Console.WriteLine(\"format\");} Console.Clear(); Console.WriteLine(\"ok\");}}", "1.23\nformat\nok"),
+            ("Свойство с проверкой", "using System; class Player{private int health=50; public int Health{get=>health; set=>health=(int)Math.Clamp(value,0,100);}} class P{static void Main(){var p=new Player(); p.Health=999; Console.WriteLine(p.Health); p.Health=-50; Console.WriteLine(p.Health); p.Health+=30; Console.WriteLine(p.Health);}}", "100\n0\n30"),
+            ("Свойство блок get set", "using System; class Player{private int health; public int Health{get{return health;} set{health=value<0?0:value;}}} class P{static void Main(){var p=new Player{Health=-5}; Console.WriteLine(p.Health); p.Health=42; Console.WriteLine(p.Health);}}", "0\n42"),
+            ("Auto-property initializer", "using System; class Player{public int Health{get;set;}=100;} class P{static void Main(){var p=new Player(); Console.WriteLine(p.Health);}}", "100"),
+            ("Expression-bodied метод и свойство", "using System; class Player{private int health=21; public int Health=>health; public int DoubleHealth()=>Health*2;} class P{static int Triple(int x)=>x*3; static void Main(){var p=new Player(); Console.WriteLine(p.DoubleHealth()); Console.WriteLine(Triple(7));}}", "42\n21"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1172,6 +1183,10 @@ enum LocalCSharp {
                     localClass.overloads[method.name, default: []].append(method)
                 }
                 localClass.staticFields = parseStaticFields(body)
+                localClass.properties = parseProperties(body)
+                for (name, property) in localClass.properties where localClass.fields[name] == nil {
+                    localClass.fields[name] = property.type
+                }
                 classes[name] = localClass
             }
         }
@@ -1213,6 +1228,72 @@ enum LocalCSharp {
                 return pieces.count > 1 ? String(pieces[1]).trimmingCharacters(in: .whitespaces) : ""
             }
             result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, parameterKinds: paramKinds, parameterDefaults: paramDefaults, body: body))
+        }
+        // Expression-bodied methods: int Double(int x) => x * 2;
+        if let exprRegex = try? NSRegularExpression(pattern: #"(?:public|private|protected|internal|static|virtual|override|\s)+[A-Za-z_][A-Za-z0-9_<>\[\]]*\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^()]*)\)\s*=>\s*([^;]+);"#) {
+            for match in exprRegex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let nameRange = Range(match.range(at: 1), in: text),
+                      let paramsRange = Range(match.range(at: 2), in: text),
+                      let exprRange = Range(match.range(at: 3), in: text) else { continue }
+                let name = String(text[nameRange])
+                if blocked.contains(name) || result.contains(where: { $0.name == name }) { continue }
+                let rawParams = splitTopLevelParameters(String(text[paramsRange]))
+                let declarations = rawParams.map { String($0.split(separator: "=", maxSplits: 1).first ?? "").trimmingCharacters(in: .whitespaces) }
+                let params = declarations.map { $0.split(separator: " ").last.map(String.init) ?? "" }.filter { !$0.isEmpty }
+                let types = declarations.map { part -> String in
+                    let pieces = part.split(separator: " ").map(String.init).filter { !["ref", "out", "in", "params"].contains($0) }
+                    return pieces.count > 1 ? pieces[pieces.count - 2] : "var"
+                }
+                let kinds = declarations.map { part -> String in
+                    part.split(separator: " ").map(String.init).first(where: { ["ref", "out", "in", "params"].contains($0) }) ?? ""
+                }
+                let defaults = rawParams.map { part -> String in
+                    let pieces = part.split(separator: "=", maxSplits: 1)
+                    return pieces.count > 1 ? String(pieces[1]).trimmingCharacters(in: .whitespaces) : ""
+                }
+                result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: types, parameterKinds: kinds, parameterDefaults: defaults, body: "return " + String(text[exprRange]).trimmingCharacters(in: .whitespaces) + ";"))
+            }
+        }
+        return result
+    }
+
+    private static func parseProperties(_ body: String) -> [String: LocalProperty] {
+        var result: [String: LocalProperty] = [:]
+        // Custom accessors and auto-properties: Type Name { ... }
+        if let regex = try? NSRegularExpression(pattern: #"(?:public|private|protected|internal)?\s*(int|double|float|bool|string|char|long)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{"#) {
+            for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+                guard let typeRange = Range(match.range(at: 1), in: body),
+                      let nameRange = Range(match.range(at: 2), in: body),
+                      let fullRange = Range(match.range, in: body) else { continue }
+                let brace = body.index(before: fullRange.upperBound)
+                guard let inner = balancedBody(in: body, openingBrace: brace) else { continue }
+                if !inner.contains("get") && !inner.contains("set") { continue }
+                var property = LocalProperty(type: String(body[typeRange]))
+                if let getExpr = inner.range(of: #"get\s*=>\s*([^;]+);"#, options: .regularExpression) {
+                    let text = String(inner[getExpr])
+                    property.getter = "return " + text.replacingOccurrences(of: #"^get\s*=>\s*"#, with: "", options: .regularExpression)
+                } else if let getRange = inner.range(of: #"get\s*\{"#, options: .regularExpression),
+                          let getBody = balancedBody(in: inner, openingBrace: inner.index(before: getRange.upperBound)) {
+                    property.getter = getBody
+                }
+                if let setExpr = inner.range(of: #"set\s*=>\s*([^;]+);"#, options: .regularExpression) {
+                    let text = String(inner[setExpr])
+                    property.setter = text.replacingOccurrences(of: #"^set\s*=>\s*"#, with: "", options: .regularExpression)
+                } else if let setRange = inner.range(of: #"set\s*\{"#, options: .regularExpression),
+                          let setBody = balancedBody(in: inner, openingBrace: inner.index(before: setRange.upperBound)) {
+                    property.setter = setBody
+                }
+                result[String(body[nameRange])] = property
+            }
+        }
+        // Expression-bodied read-only property: public int Health => health;
+        if let regex = try? NSRegularExpression(pattern: #"(?:public|private|protected|internal)\s+(int|double|float|bool|string|char|long)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=>\s*([^;]+);"#) {
+            for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+                guard let typeRange = Range(match.range(at: 1), in: body),
+                      let nameRange = Range(match.range(at: 2), in: body),
+                      let exprRange = Range(match.range(at: 3), in: body) else { continue }
+                result[String(body[nameRange])] = LocalProperty(type: String(body[typeRange]), getter: "return " + String(body[exprRange]).trimmingCharacters(in: .whitespaces) + ";")
+            }
         }
         return result
     }
@@ -1306,7 +1387,7 @@ enum LocalCSharp {
 
     private static func parseFieldInitializers(_ body: String) -> [String: String] {
         var result: [String: String] = [:]
-        guard let regex = try? NSRegularExpression(pattern: #"\b(?:public|private|protected|internal)\s+(?:static\s+|readonly\s+)?(int|double|float|bool|string|char)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;]+);"#) else { return result }
+        guard let regex = try? NSRegularExpression(pattern: #"\b(?:public|private|protected|internal)\s+(?:static\s+|readonly\s+)?(int|double|float|bool|string|char)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\{[^}]*\})?\s*=\s*([^;]+);"#) else { return result }
         for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
             if let nameRange = Range(match.range(at: 2), in: body),
                let valueRange = Range(match.range(at: 3), in: body) {
@@ -1456,6 +1537,7 @@ final class LocalInterpreter {
     private var staticStorage: [String: [String: LocalValue]] = [:]
     private var collectionAliases: [String: Set<String>] = [:]
     private var collectionKinds: [String: String] = [:]
+    private var propertyDepth = 0
     fileprivate func throwLocal(_ message: String) { if pendingThrown == nil { pendingThrown = message } }
 
     init(files: [SourcePayload], stdin: String) {
@@ -2437,6 +2519,45 @@ final class LocalInterpreter {
         return .object(object)
     }
 
+    fileprivate func propertyValue(_ object: LocalObject, _ name: String) -> LocalValue? {
+        var current: String? = object.className
+        var visited = Set<String>()
+        while let type = current, !visited.contains(type), let localClass = classes[type] {
+            visited.insert(type)
+            if let property = localClass.properties[name], let getter = property.getter {
+                if propertyDepth >= 32 { throwLocal("Свойство \(name) вызывает само себя"); return .null }
+                propertyDepth += 1
+                var env: [String: LocalValue] = [:]
+                let flow = execute(body: getter, env: &env, thisObject: object)
+                propertyDepth -= 1
+                if case .returned(let value) = flow { return value }
+                if case .thrown(let message) = flow { throwLocal(message) }
+                return object.fields[name]
+            }
+            current = localClass.baseName
+        }
+        return nil
+    }
+
+    fileprivate func assignProperty(_ object: LocalObject, _ name: String, _ value: LocalValue) -> Bool {
+        var current: String? = object.className
+        var visited = Set<String>()
+        while let type = current, !visited.contains(type), let localClass = classes[type] {
+            visited.insert(type)
+            if let property = localClass.properties[name], let setter = property.setter {
+                if propertyDepth >= 32 { throwLocal("Свойство \(name) вызывает само себя"); return true }
+                propertyDepth += 1
+                var env: [String: LocalValue] = ["value": value]
+                let flow = execute(body: setter, env: &env, thisObject: object)
+                propertyDepth -= 1
+                if case .thrown(let message) = flow { throwLocal(message) }
+                return true
+            }
+            current = localClass.baseName
+        }
+        return false
+    }
+
     private func assign(target: String, value: LocalValue, env: inout [String: LocalValue], thisObject: LocalObject?) {
         let clean = target.trimmingCharacters(in: .whitespaces)
         if let open = clean.firstIndex(of: "["), clean.hasSuffix("]") {
@@ -2457,7 +2578,9 @@ final class LocalInterpreter {
             }
         }
         if clean.hasPrefix("this."), let thisObject {
-            thisObject.fields[String(clean.dropFirst(5))] = value
+            let name = String(clean.dropFirst(5))
+            if assignProperty(thisObject, name, value) { return }
+            thisObject.fields[name] = value
             return
         }
         if clean.contains(".") {
@@ -2466,12 +2589,16 @@ final class LocalInterpreter {
                 return
             }
             if parts.count == 2, let stored = env[parts[0]], case .object(let object) = stored {
+                if assignProperty(object, parts[1], value) { return }
                 object.fields[parts[1]] = value
                 return
             }
         }
         if let thisObject, classes[thisObject.className]?.staticFields[clean] != nil, env[clean] == nil {
             _ = setStaticValue(thisObject.className, clean, value)
+            return
+        }
+        if let thisObject, env[clean] == nil, assignProperty(thisObject, clean, value) {
             return
         }
         if let thisObject, thisObject.fields[clean] != nil, env[clean] == nil {
@@ -3031,7 +3158,10 @@ private struct ExpressionParser {
                                 guard pair.count == 2 else { continue }
                                 let field = pair[0].trimmingCharacters(in: .whitespacesAndNewlines)
                                 var sub = ExpressionParser(text: pair[1], interpreter: interpreter, env: env, thisObject: thisObject)
-                                localObject.fields[field] = sub.parseExpression()
+                                let value = sub.parseExpression()
+                                if !interpreter.assignProperty(localObject, field, value) {
+                                    localObject.fields[field] = value
+                                }
                             }
                         }
                         return object
@@ -3191,6 +3321,7 @@ private struct ExpressionParser {
                     case .dictionary(let values) where parts[1] == "Keys": result = .array(values.keys.sorted().map { .string($0) })
                     case .dictionary(let values) where parts[1] == "Values": result = .array(values.keys.sorted().compactMap { values[$0] })
                     case .string(let text) where parts[1] == "Length": result = .int(text.count)
+                    case .object(let object): result = interpreter.propertyValue(object, parts[1]) ?? object.fields[parts[1]] ?? .null
                     default: result = env[name] ?? .null
                     }
                 } else if parts.count == 2, let value = interpreter.classFieldDefault(parts[0], parts[1]) {
@@ -3199,6 +3330,8 @@ private struct ExpressionParser {
                     result = env[name] ?? .null
                 }
             } else if let value = env[name] {
+                result = value
+            } else if let thisObject, let value = interpreter.propertyValue(thisObject, name) {
                 result = value
             } else if let thisObject, let value = thisObject.fields[name] {
                 result = value

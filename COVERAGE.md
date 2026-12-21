@@ -12,7 +12,7 @@ Thematic checklist only. No book text is copied into the app or repository.
 - Arrays: yes
 
 ## OOP
-- Classes, objects, fields, properties, constructors: yes
+- Classes, objects, fields, custom/auto properties, expression-bodied members, constructors: local yes
 - Inheritance, virtual/override: partial
 - Interfaces, abstract, static, enum: partial
 - Generics: List/Dictionary/HashSet/Queue/Stack partial

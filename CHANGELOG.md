@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 8.20.0
+- Локальный C#: свойства с проверкой работают по-настоящему — custom get/set блоками и через =>, backing field, присваивание снаружи, this., внутри метода, compound += и object initializer идут через setter, чтение идёт через getter. Auto-property initializer Health { get; set; } = 100 сохраняется. Expression-bodied методы и read-only свойства исполняются локально. Рекурсия свойства в само себя останавливается с понятной ошибкой.
+- Self-tests: 73.
+
 ## 8.19.0
 - Локальный C# больше не прячет ошибки: деление целого на ноль, выход за индекс и отсутствующий ключ Dictionary бросают исключения и ловятся try/catch; double-деление даёт Infinity, остаток double считается честно. Stack.Peek смотрит верхний элемент, HashSet не хранит дубли и Add возвращает bool, Dictionary.Add дубликата бросает ArgumentException, Remove возвращает факт удаления, пустые Pop/Dequeue/Peek бросают InvalidOperationException. Console.Clear работает, Math.Round учитывает число цифр, bool.Parse плохого текста бросает FormatException, Guid/Thread/Array/Char не дают ложный LOCAL012.
 - Интерфейс: поколения подсказок и диагностики разделены, движение курсора больше не отменяет диагностику и серверный анализ при печати.
