@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 8.27.0
+- Локальный C#: LINQ-цепочки на вычисленной коллекции — Where/Select/OrderBy/OrderByDescending/Any/All/First/FirstOrDefault/Last/LastOrDefault/Count/Sum/Average/Min/Max/ToList/ToArray/Skip/Take/Distinct/Reverse, сортировка по строковому ключу. Циклы while/for/foreach без фигурных скобок и for(;;) с пустыми частями. Foreach по Dictionary отдаёт пару Key/Value.
+- Self-tests: 84.
+
 ## 8.26.0
 - Локальный C#: catch различает тип исключения — первый подходящий блок по иерархии (DivideByZeroException ловится ArithmeticException и Exception, но не FormatException), несколько catch подряд, фильтр when, throw; сохраняет исходный тип и сообщение, ex.Message отдаёт сообщение без префикса типа. Релиз 8.25.0 не собрался из-за нехватки macOS-раннеров GitHub, его изменения вошли сюда.
 - Self-tests: 81.

@@ -1065,6 +1065,9 @@ enum LocalCSharp {
             ("Array Sort Reverse IndexOf", "using System; class P{static void Main(){int[] a={3,1,2}; Array.Sort(a); Console.WriteLine(string.Join(\",\", a)); Array.Reverse(a); Console.WriteLine(a[0]); Console.WriteLine(Array.IndexOf(a, 2));}}", "1,2,3\n3\n1"),
             ("Catch по типу", "using System; class P{static void Main(){try{int x=1/0;}catch(FormatException){Console.WriteLine(\"формат\");}catch(DivideByZeroException ex){Console.WriteLine(\"деление: \"+ex.Message);}catch(Exception){Console.WriteLine(\"общая\");}}}", "деление: деление целого числа на ноль"),
             ("Rethrow сохраняет тип", "using System; class P{static void Boom(){try{int.Parse(\"abc\");}catch{throw;}} static void Main(){try{Boom();}catch(FormatException){Console.WriteLine(\"поймал формат\");}}}", "поймал формат"),
+            ("LINQ цепочка", "using System; using System.Collections.Generic; using System.Linq; class P{static void Main(){var a=new List<int>{5,1,4,2,3}; var b=a.Where(x=>x>2).OrderBy(x=>x).ToList(); Console.WriteLine(string.Join(\",\", b)); Console.WriteLine(a.Skip(1).Take(2).Sum()); Console.WriteLine(a.FirstOrDefault(x=>x>10));}}", "3,4,5\n5\n"),
+            ("Циклы без скобок", "using System; class P{static void Main(){int i=0; while(i<3) i++; Console.WriteLine(i); int s=0; for(int j=0;j<4;j++) s+=j; Console.WriteLine(s); foreach(var x in new int[]{1,2}) s+=x; Console.WriteLine(s);}}", "3\n6\n9"),
+            ("Foreach словарь пара", "using System; using System.Collections.Generic; class P{static void Main(){var d=new Dictionary<string,int>{{\"a\",1},{\"b\",2}}; foreach(var pair in d){Console.WriteLine(pair.Key+\"=\"+pair.Value);}}}", "a=1\nb=2"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1734,7 +1737,8 @@ final class LocalInterpreter {
             return .normal
         }
         if hasKeyword(trimmed, "while") {
-            guard let condition = parenthesized(trimmed), let block = blockBody(trimmed) else { return .normal }
+            guard let condition = parenthesized(trimmed) else { return .normal }
+            let block = blockBody(trimmed) ?? statementAfterParenthesized(trimmed)
             while evaluate(condition, env: &env, thisObject: thisObject).truthy {
                 steps += 1
                 if LocalCSharp.isStopRequested { error = "Остановлено пользователем"; break }
@@ -1817,7 +1821,8 @@ final class LocalInterpreter {
 
 
     private func executeForeach(_ statement: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
-        guard let header = parenthesized(statement), let block = blockBody(statement) else { return .normal }
+        guard let header = parenthesized(statement) else { return .normal }
+        let block = blockBody(statement) ?? statementAfterParenthesized(statement)
         let parts = header.components(separatedBy: " in ")
         guard parts.count == 2 else { return .normal }
         let variable = parts[0].split(separator: " ").last.map(String.init) ?? "item"
@@ -1825,7 +1830,13 @@ final class LocalInterpreter {
         var items: [LocalValue] = []
         switch collection {
         case .array(let values): items = values
-        case .dictionary(let values): items = values.keys.sorted().map { .string($0) }
+        case .dictionary(let values):
+            items = values.keys.sorted().map { key in
+                let pair = LocalObject(className: "KeyValuePair")
+                pair.fields["Key"] = .string(key)
+                pair.fields["Value"] = values[key] ?? .null
+                return .object(pair)
+            }
         case .string(let value): items = value.map { .string(String($0)) }
         default: break
         }
@@ -1967,11 +1978,14 @@ final class LocalInterpreter {
     }
 
     private func executeFor(_ statement: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
-        guard let header = parenthesized(statement), let block = blockBody(statement) else { return .normal }
+        guard let header = parenthesized(statement) else { return .normal }
+        let block = blockBody(statement) ?? statementAfterParenthesized(statement)
         let parts = splitTopLevel(header, separator: ";")
         guard parts.count == 3 else { return .normal }
-        _ = execute(statement: parts[0], env: &env, thisObject: thisObject)
-        while evaluate(parts[1], env: &env, thisObject: thisObject).truthy {
+        if !parts[0].trimmingCharacters(in: .whitespaces).isEmpty {
+            _ = execute(statement: parts[0], env: &env, thisObject: thisObject)
+        }
+        while parts[1].trimmingCharacters(in: .whitespaces).isEmpty || evaluate(parts[1], env: &env, thisObject: thisObject).truthy {
             steps += 1
             if LocalCSharp.isStopRequested { error = "Остановлено пользователем"; break }
                 if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
@@ -1979,7 +1993,9 @@ final class LocalInterpreter {
             if case .breakLoop = flow { break }
             if case .returned = flow { return flow }
             if case .thrown = flow { return flow }
-            _ = execute(statement: parts[2], env: &env, thisObject: thisObject)
+            if !parts[2].trimmingCharacters(in: .whitespaces).isEmpty {
+                _ = execute(statement: parts[2], env: &env, thisObject: thisObject)
+            }
         }
         return .normal
     }
@@ -2982,6 +2998,73 @@ private struct ExpressionParser {
             let nullConditional = chars[position] == "?"
             position += nullConditional ? 2 : 1
             let member = parseName()
+            // LINQ chain on a computed collection: Where(...).ToList(),
+            // OrderBy(...).FirstOrDefault(), Skip/Take/Distinct and friends.
+            if case .array(let values) = condition,
+               ["Where", "Select", "OrderBy", "OrderByDescending", "Any", "All", "First", "FirstOrDefault",
+                "Last", "LastOrDefault", "Count", "Sum", "Average", "Min", "Max", "ToList", "ToArray",
+                "Skip", "Take", "Distinct", "Reverse"].contains(member),
+               position < chars.count, chars[position] == "(" {
+                position += 1
+                var depth = 1
+                var raw = ""
+                while position < chars.count && depth > 0 {
+                    let c = chars[position]
+                    if c == "(" { depth += 1 }
+                    if c == ")" { depth -= 1; if depth == 0 { position += 1; break } }
+                    raw.append(c); position += 1
+                }
+                let trimmedRaw = raw.trimmingCharacters(in: .whitespaces)
+                func evalLambda(_ item: LocalValue) -> LocalValue {
+                    let parts = raw.components(separatedBy: "=>")
+                    guard parts.count == 2 else { return .null }
+                    let parameter = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                        .split(separator: " ").last.map(String.init) ?? "x"
+                    var lambdaEnv = env
+                    lambdaEnv[parameter] = item
+                    var sub = ExpressionParser(text: parts[1], interpreter: interpreter, env: lambdaEnv, thisObject: thisObject)
+                    return sub.parseExpression()
+                }
+                let hasLambda = raw.contains("=>")
+                switch member {
+                case "ToList", "ToArray": condition = .array(values)
+                case "Reverse": condition = .array(Array(values.reversed()))
+                case "Distinct":
+                    var seen = Set<String>()
+                    condition = .array(values.filter { seen.insert($0.text).inserted })
+                case "Skip": condition = .array(Array(values.dropFirst(max(0, Int(trimmedRaw) ?? 0))))
+                case "Take": condition = .array(Array(values.prefix(max(0, Int(trimmedRaw) ?? 0))))
+                case "Where": condition = .array(values.filter { evalLambda($0).truthy })
+                case "Select": condition = .array(values.map { evalLambda($0) })
+                case "OrderBy":
+                    condition = .array(values.sorted { left, right in
+                        let a = hasLambda ? evalLambda(left) : left
+                        let b = hasLambda ? evalLambda(right) : right
+                        if case .string = a, case .string = b { return a.text < b.text }
+                        return a.number < b.number
+                    })
+                case "OrderByDescending":
+                    condition = .array(values.sorted { left, right in
+                        let a = hasLambda ? evalLambda(left) : left
+                        let b = hasLambda ? evalLambda(right) : right
+                        if case .string = a, case .string = b { return a.text > b.text }
+                        return a.number > b.number
+                    })
+                case "Any": condition = .bool(hasLambda ? values.contains { evalLambda($0).truthy } : !values.isEmpty)
+                case "All": condition = .bool(values.allSatisfy { evalLambda($0).truthy })
+                case "First", "FirstOrDefault":
+                    condition = hasLambda ? (values.first { evalLambda($0).truthy } ?? .null) : (values.first ?? .null)
+                case "Last", "LastOrDefault":
+                    condition = hasLambda ? (values.last { evalLambda($0).truthy } ?? .null) : (values.last ?? .null)
+                case "Count": condition = .int(hasLambda ? values.filter { evalLambda($0).truthy }.count : values.count)
+                case "Sum": condition = .double(values.reduce(0) { $0 + (hasLambda ? evalLambda($1).number : $1.number) })
+                case "Average": condition = .double(values.isEmpty ? 0 : values.reduce(0) { $0 + $1.number } / Double(values.count))
+                case "Min": condition = .double(values.map { $0.number }.min() ?? 0)
+                case "Max": condition = .double(values.map { $0.number }.max() ?? 0)
+                default: break
+                }
+                continue
+            }
             var arguments: [LocalValue] = []
             let hasCall = match("(")
             if hasCall { arguments = parseArguments() }
