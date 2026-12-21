@@ -27,6 +27,9 @@ var app = builder.Build();
 
 var token = Environment.GetEnvironmentVariable("IDE_TOKEN") ?? "";
 var pairings = new ConcurrentDictionary<string, Pairing>();
+var analyzeCache = new ConcurrentDictionary<string, AnalyzeDto>();
+var runCache = new ConcurrentDictionary<string, RunDto>();
+string CacheKey(object value) => Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value)));
 var issuedTokens = new ConcurrentDictionary<string, byte>();
 var stateDirectory = Environment.GetEnvironmentVariable("STATE_DIRECTORY") ?? "/tmp/ultra-csharp-ide";
 Directory.CreateDirectory(stateDirectory);
@@ -96,9 +99,15 @@ app.MapPost("/api/complete", async (CompletionRequest request) => Results.Ok(awa
 
 app.MapPost("/api/analyze", async (CompletionRequest request) =>
 {
-    var diagnostics = ReadDiagnostics(BuildCompilation(request.Files));
-    var completions = await GetCompletions(request);
-    return Results.Ok(new AnalyzeDto(diagnostics, completions));
+    var key = CacheKey(request);
+    if (analyzeCache.TryGetValue(key, out var cached)) return Results.Ok(cached);
+    var diagnosticsTask = Task.Run(() => ReadDiagnostics(BuildCompilation(request.Files)));
+    var completionsTask = GetCompletions(request);
+    await Task.WhenAll(diagnosticsTask, completionsTask);
+    var result = new AnalyzeDto(diagnosticsTask.Result, completionsTask.Result);
+    if (analyzeCache.Count > 200) analyzeCache.Clear();
+    analyzeCache[key] = result;
+    return Results.Ok(result);
 });
 
 async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
@@ -231,6 +240,8 @@ static LocationDto ToLocation(Location location)
 
 app.MapPost("/api/run", async (RunRequest request) =>
 {
+    var runKey = CacheKey(request);
+    if (runCache.TryGetValue(runKey, out var cachedRun)) return Results.Ok(cachedRun with { Milliseconds = 1 });
     var stopwatch = Stopwatch.StartNew();
     var compilation = BuildCompilation(request.Files);
     var diagnostics = ReadDiagnostics(compilation);
@@ -290,7 +301,10 @@ app.MapPost("/api/run", async (RunRequest request) =>
 
         var stdout = Limit(await stdoutTask);
         var stderr = Limit(await stderrTask);
-        return Results.Ok(new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+        var runResult = new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics);
+        if (runCache.Count > 100) runCache.Clear();
+        runCache[runKey] = runResult;
+        return Results.Ok(runResult);
     }
     finally
     {

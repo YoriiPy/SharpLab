@@ -205,6 +205,8 @@ struct WorkspaceView: View {
     @State private var status = "Локальный редактор"
     @State private var analysisTask: Task<Void, Never>?
     @State private var locations: [LocationItem] = []
+    @State private var analyzeCache: [Int: (diagnostics: [DiagnosticItem], completions: [CompletionItem])] = [:]
+    @State private var runCache: [Int: RunResult] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -567,9 +569,19 @@ struct WorkspaceView: View {
         saveCurrent()
         analysisTask?.cancel()
         analysisTask = Task {
-            try? await Task.sleep(nanoseconds: 280_000_000)
+            try? await Task.sleep(nanoseconds: 160_000_000)
             guard !Task.isCancelled, let current, current.isCode else { return }
             let payloads = sourcePayloads()
+            let cacheKey = payloads.map { $0.path + $0.text }.joined().hashValue ^ cursor
+            if let cached = analyzeCache[cacheKey] {
+                diagnostics = cached.diagnostics
+                completions = cached.completions
+                status = "Кэш • мгновенно"
+                return
+            }
+            // Local results first, so the user never waits for the network.
+            diagnostics = LocalCSharp.diagnostics(files: payloads)
+            completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
             if store.settings.offlineMode == true {
                 diagnostics = LocalCSharp.diagnostics(files: payloads)
                 completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
@@ -634,21 +646,33 @@ struct WorkspaceView: View {
     }
 
     private func run() async {
+        let payloads = sourcePayloads()
+        let runKey = payloads.map { $0.path + $0.text }.joined().hashValue ^ stdin.hashValue
+        if let cached = runCache[runKey] {
+            showRunResult(cached, local: store.settings.offlineMode == true)
+            status = "Кэш запуска • мгновенно"
+            return
+        }
         running = true
         if store.settings.offlineMode == true {
             console = "Локальный запуск без интернета…"
-            showRunResult(LocalCSharp.run(files: sourcePayloads(), stdin: stdin), local: true)
+            let localResult = LocalCSharp.run(files: payloads, stdin: stdin)
+            runCache[runKey] = localResult
+            showRunResult(localResult, local: true)
             running = false
             return
         }
         console = "Компиляция и запуск на Roslyn-сервере…"
         let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
         do {
-            let result = try await client.run(files: sourcePayloads(), stdin: stdin)
+            let result = try await client.run(files: payloads, stdin: stdin)
+            runCache[runKey] = result
             showRunResult(result, local: false)
         } catch {
             console = "Нет интернета. Запускаю локально…"
-            showRunResult(LocalCSharp.run(files: sourcePayloads(), stdin: stdin), local: true)
+            let localResult = LocalCSharp.run(files: payloads, stdin: stdin)
+            runCache[runKey] = localResult
+            showRunResult(localResult, local: true)
         }
         running = false
     }

@@ -1,4 +1,4 @@
-name: Build Ultra C# IDE IPA
+name: Build SharpLab IPA
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   backend:
@@ -54,13 +54,22 @@ jobs:
           APP=build/Build/Products/Release-iphoneos/UltraCSharpIDE.app
           test -d "$APP"
           codesign --force --sign - "$APP"
-          rm -rf Payload UltraCSharpIDE.ipa
+          rm -rf Payload SharpLab.ipa
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry UltraCSharpIDE.ipa Payload
-          du -h UltraCSharpIDE.ipa
+          zip -qry SharpLab.ipa Payload
+          du -h SharpLab.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCSharpIDE-ipa
-          path: UltraCSharpIDE.ipa
+          name: SharpLab-ipa
+          path: SharpLab.ipa
           if-no-files-found: error
+
+      - name: Publish SharpLab release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.1
+          name: SharpLab 1.1.1
+          body: SharpLab 1.1.1 — full offline mode, local C# analysis and local run, Roslyn server when online.
+          files: SharpLab.ipa
