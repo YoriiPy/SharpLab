@@ -505,7 +505,9 @@ static DiagnosticDto[] ReadDiagnostics(CSharpCompilation compilation)
                 span.StartLinePosition.Character + 1,
                 d.Severity.ToString(),
                 d.GetMessage(),
-                d.Id);
+                d.Id,
+                d.Location.SourceSpan.Start,
+                d.Location.SourceSpan.Length);
         })
         .ToArray();
 }
@@ -522,7 +524,7 @@ public sealed record CompletionRequest(List<SourceFile> Files, string Path, int 
 public sealed record RenameRequest(List<SourceFile> Files, string Path, int Position, string NewName);
 public sealed record RunRequest(List<SourceFile> Files, string? Stdin);
 public sealed record CompletionDto(string DisplayText, string InsertText, string? Detail, string? Kind);
-public sealed record DiagnosticDto(string Path, int Line, int Column, string Severity, string Message, string? Code);
+public sealed record DiagnosticDto(string Path, int Line, int Column, string Severity, string Message, string? Code, int Start = 0, int Length = 0);
 public sealed record LocationDto(string Path, int Line, int Column);
 public sealed record AnalyzeDto(DiagnosticDto[] Diagnostics, CompletionDto[] Completions);
 public sealed record RunDto(string Stdout, string Stderr, int ExitCode, int Milliseconds, DiagnosticDto[] Diagnostics);

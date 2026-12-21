@@ -42,6 +42,8 @@ struct DiagnosticItem: Identifiable, Decodable {
     let severity: String
     let message: String
     let code: String?
+    var start: Int? = nil
+    var length: Int? = nil
 }
 
 struct RunResult: Decodable {

@@ -18,6 +18,7 @@ struct CodeEditor: UIViewRepresentable {
     var fontSize: Double
     var dark: Bool
     var lineWrap: Bool
+    var errorRanges: [(Int, Int, Bool)] = []
     var onTextChanged: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -319,6 +320,12 @@ struct CodeEditor: UIViewRepresentable {
                         scan += opening ? 1 : -1
                     }
                 }
+            }
+            for (start, length, isError) in parent.errorRanges {
+                guard start >= 0, length > 0, start + length <= ns.length else { continue }
+                let range = NSRange(location: start, length: length)
+                attributed.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                attributed.addAttribute(.underlineColor, value: isError ? UIColor.systemRed : UIColor.systemOrange, range: range)
             }
             view.attributedText = attributed
             view.selectedRange = selected

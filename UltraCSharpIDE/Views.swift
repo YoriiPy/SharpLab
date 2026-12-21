@@ -246,6 +246,10 @@ struct WorkspaceView: View {
                     fontSize: store.settings.fontSize,
                     dark: store.settings.darkTheme,
                     lineWrap: store.settings.lineWrap,
+                    errorRanges: diagnostics.filter { $0.path == current?.relativePath }.compactMap { item in
+                        guard let start = item.start, let length = item.length else { return nil }
+                        return (start, length, item.severity == "Error")
+                    },
                     onTextChanged: scheduleAnalysis
                 )
                 lineNumbers

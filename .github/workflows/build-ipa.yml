@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3.0
-          name: SharpLab 2.3.0
-          body: "SharpLab latest — local int.TryParse and double.TryParse with out var."
+          tag_name: v2.3.1
+          name: SharpLab 2.3.1
+          body: "SharpLab latest — diagnostic spans with error underlines in editor."
           files: SharpLab.ipa
