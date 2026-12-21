@@ -104,6 +104,7 @@ struct SettingsView: View {
     @State private var status = "Не проверено"
     @State private var pairCode = ""
     @State private var selfTestResults: [(name: String, passed: Bool, output: String)] = []
+    @State private var keyboardPreviewText = "Console.WriteLine(\"Привет!\");"
 
     var body: some View {
         NavigationStack {
@@ -189,6 +190,24 @@ struct SettingsView: View {
                     ))
                     Text("Свайп по пробелу двигает курсор. Долгое нажатие буквы даёт символ, долгое ⌫ стирает слово. ✂ вставляет сниппеты по кругу.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Text(keyboardPreviewText.isEmpty ? "Печатай на превью клавиатуры ниже" : keyboardPreviewText)
+                        .font(.caption.monospaced())
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(store.settings.theme.bg.color, in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(store.settings.theme.base.color)
+                    KeyboardPreview(
+                        theme: store.settings.theme,
+                        scale: store.settings.keyboardHeightScale,
+                        radius: store.settings.keyCornerRadius,
+                        intensity: store.settings.intensity,
+                        animations: store.settings.animations,
+                        onInsert: { keyboardPreviewText += $0 },
+                        onDelete: { if !keyboardPreviewText.isEmpty { keyboardPreviewText.removeLast() } }
+                    )
+                    .frame(height: 190)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 Section("Режим работы") {
                     Toggle("Полностью локально без интернета", isOn: Binding(
@@ -1597,4 +1616,26 @@ struct WorkspaceView: View {
             return formatted
         }.joined(separator: "\n")
     }
+}
+
+
+struct KeyboardPreview: UIViewRepresentable {
+    let theme: IDETheme
+    let scale: Double
+    let radius: Double
+    let intensity: Double
+    let animations: Bool
+    let onInsert: (String) -> Void
+    let onDelete: () -> Void
+
+    func makeUIView(context: Context) -> SharpKeyboardView {
+        SharpKeyboardView(
+            theme: theme, scale: scale, radius: radius, intensity: intensity,
+            animations: animations, landscape: false,
+            onInsert: onInsert, onDelete: onDelete, onDeleteWord: onDelete,
+            onMove: { _, _ in }, onHide: {}, onRun: {}
+        )
+    }
+
+    func updateUIView(_ uiView: SharpKeyboardView, context: Context) {}
 }

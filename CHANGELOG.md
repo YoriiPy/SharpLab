@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.7.0
+- Live keyboard preview in settings: real SharpKeyboardView, taps insert into preview line, theme and beauty settings apply.
+
 ## 5.6.0
 - Tutor style metrics: deep nesting and magic numbers in conditions with guiding questions, no ready code.
 
