@@ -981,6 +981,7 @@ struct WorkspaceView: View {
         output += "\n\n[\(local ? "Локально" : "Сервер"), код выхода: \(result.exitCode), время: \(result.milliseconds) мс]"
         console = output
         status = local ? "Локальный запуск завершён" : "Запуск завершён"
+        UINotificationFeedbackGenerator().notificationOccurred(result.exitCode == 0 ? .success : .error)
     }
 
     private func run() async {
