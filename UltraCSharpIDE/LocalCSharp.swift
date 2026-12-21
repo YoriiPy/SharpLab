@@ -307,6 +307,7 @@ enum LocalCSharp {
             ("Комментарии", "using System; class P{static void Main(){// } скобка в комментарии\nConsole.WriteLine(1); /* ; */ Console.WriteLine(2);}}", "1\n2"),
             ("WriteLine формат", "using System; class P{static void Main(){Console.WriteLine(\"hp={0} mp={1}\", 100, 50);}}", "hp=100 mp=50"),
             ("Target-typed new", "using System; using System.Collections.Generic; class P{static void Main(){List<int> xs=new(); xs.Add(7); Console.WriteLine(xs[0]);}}", "7"),
+            ("Math.Sign", "using System; class P{static void Main(){Console.WriteLine(Math.Sign(-5)+Math.Sign(3));}}", "0"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
