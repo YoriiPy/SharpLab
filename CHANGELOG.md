@@ -1,5 +1,12 @@
 # SharpLab changelog
 
+## 8.16.0
+- Локальный C#: ref/out параметры пользовательских методов с записью обратно в переменные вызывающего, включая out var; self-tests на Swap(ref) и Half(out).
+- Клавиатура: SharpKeyboardView теперь UIInputView с allowsSelfSizing; режим EN/RU/Код/Ещё сохраняется и восстанавливается после поворота и пересоздания.
+- ProjectStore: кэш списка файлов и содержимого с инвалидацией при записи/создании/удалении/переименовании/импорте.
+- Поиск по проекту и символы структуры считаются Task.detached, главный поток не блокируется на каждый символ.
+- Словарь тьютора показывает сигнатуру и форму без готовых тел методов.
+
 ## 8.15.0
 - IntelliSense docks under the editor instead of covering code; outline regexes compile once per file; self-tests run off the main thread.
 

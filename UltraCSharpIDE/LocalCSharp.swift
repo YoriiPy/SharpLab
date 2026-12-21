@@ -75,6 +75,7 @@ struct LocalMethod {
     let className: String?
     let parameters: [String]
     var parameterTypes: [String] = []
+    var parameterKinds: [String] = []
     let body: String
 }
 
@@ -978,6 +979,8 @@ enum LocalCSharp {
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
             ("Перегрузки по числу аргументов", "using System; class P{static int Plus(int a){return a+1;} static int Plus(int a,int b){return a+b;} static void Main(){Console.WriteLine(Plus(5)); Console.WriteLine(Plus(2,3));}}", "6\n5"),
             ("Перегрузки по типу", "using System; class P{static string Show(int x){return \"int\";} static string Show(string x){return \"string\";} static void Main(){Console.WriteLine(Show(5)); Console.WriteLine(Show(\"hi\"));}}", "int\nstring"),
+            ("ref параметры", "using System; class P{static void Swap(ref int a, ref int b){int t=a; a=b; b=t;} static void Main(){int x=3; int y=7; Swap(ref x, ref y); Console.WriteLine(x); Console.WriteLine(y);}}", "7\n3"),
+            ("out параметр", "using System; class P{static bool Half(int value, out int result){result=value/2; return value%2==0;} static void Main(){if(Half(10, out var half)) Console.WriteLine(half); Console.WriteLine(Half(7, out var odd)); Console.WriteLine(odd);}}", "5\nFalse\n3"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1179,7 +1182,11 @@ enum LocalCSharp {
                 let cleaned = pieces.filter { !["ref", "out", "in", "params"].contains($0) }
                 return cleaned.count > 1 ? cleaned[cleaned.count - 2] : "var"
             }
-            result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, body: body))
+            let paramKinds = rawParams.map { part -> String in
+                let pieces = part.split(separator: " ").map(String.init)
+                return pieces.first(where: { ["ref", "out", "in"].contains($0) }) ?? ""
+            }
+            result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, parameterKinds: paramKinds, body: body))
         }
         return result
     }
@@ -1816,7 +1823,7 @@ final class LocalInterpreter {
         return value
     }
 
-    fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?) -> LocalValue {
+    fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?, refTargets: [(Int, String)] = []) -> LocalValue {
         if name == "Guid.NewGuid" {
             return .string(UUID().uuidString.lowercased())
         }
@@ -2151,6 +2158,13 @@ final class LocalInterpreter {
         callDepth += 1
         let flow = execute(body: method.body, env: &localEnv, thisObject: receiver)
         callDepth -= 1
+        // ref/out writeback: caller variables receive final parameter values.
+        for (index, variable) in refTargets where index < method.parameters.count {
+            let kind = index < method.parameterKinds.count ? method.parameterKinds[index] : ""
+            if kind == "ref" || kind == "out" {
+                lastEnvUpdates.append((variable, localEnv[method.parameters[index]] ?? .null))
+            }
+        }
         if case .returned(let value) = flow { return value }
         if case .thrown(let message) = flow { pendingThrown = message }
         return .null
@@ -2189,6 +2203,7 @@ final class LocalInterpreter {
     fileprivate func popEnv() { _ = envStack.popLast() }
 
     fileprivate var lastEnvUpdate: (String, LocalValue)?
+    fileprivate var lastEnvUpdates: [(String, LocalValue)] = []
     fileprivate func registerCollectionAlias(_ name: String, expression: String, env: [String: LocalValue]) {
         let source = expression.trimmingCharacters(in: .whitespaces)
         guard source.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil,
@@ -2929,14 +2944,19 @@ private struct ExpressionParser {
             }
             if match("(") {
                 interpreter.pushEnv(env)
-                let arguments = parseArguments()
-                let value = interpreter.callFunction(name: name, arguments: arguments, thisObject: thisObject)
+                let parsed = parseArgumentsWithRefs()
+                let value = interpreter.callFunction(name: name, arguments: parsed.values, thisObject: thisObject, refTargets: parsed.refTargets)
                 interpreter.popEnv()
                 if let update = interpreter.lastEnvUpdate {
                     env[update.0] = update.1
                     interpreter.syncCollectionAliases(update.0, value: update.1, env: &env)
                     interpreter.lastEnvUpdate = nil
                 }
+                for update in interpreter.lastEnvUpdates {
+                    env[update.0] = update.1
+                    interpreter.syncCollectionAliases(update.0, value: update.1, env: &env)
+                }
+                interpreter.lastEnvUpdates = []
                 return value
             }
             if name.contains(".") {
@@ -3054,6 +3074,43 @@ private struct ExpressionParser {
         }
         position += 1
         return .null
+    }
+
+    // Arguments with ref/out targets: `Swap(ref a, ref b)`, `Try(out var n)`.
+    private mutating func parseArgumentsWithRefs() -> (values: [LocalValue], refTargets: [(Int, String)]) {
+        var values: [LocalValue] = []
+        var refTargets: [(Int, String)] = []
+        skipSpaces()
+        if match(")") { return (values, refTargets) }
+        while true {
+            skipSpaces()
+            let rest = position < chars.count ? String(chars[position...]) : ""
+            var consumedRef = false
+            for keyword in ["ref ", "out "] where rest.hasPrefix(keyword) {
+                position += keyword.count
+                skipSpaces()
+                // Skip optional type/`var` before the variable name.
+                let first = parseName()
+                skipSpaces()
+                var variable = first
+                if position < chars.count, chars[position].isLetter || chars[position] == "_" {
+                    variable = parseName()
+                }
+                if !variable.isEmpty {
+                    refTargets.append((values.count, variable))
+                    values.append(env[variable] ?? .null)
+                    consumedRef = true
+                }
+                break
+            }
+            if !consumedRef {
+                values.append(parseExpression())
+            }
+            if match(",") { continue }
+            _ = match(")")
+            break
+        }
+        return (values, refTargets)
     }
 
     private mutating func parseArguments() -> [LocalValue] {

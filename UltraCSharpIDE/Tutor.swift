@@ -382,6 +382,20 @@ extension TutorAI {
         }
         return text
     }
+
+    // Словарь показывает сигнатуру и форму, но не готовое тело метода:
+    // `{ return x * 2; }` превращается в `{ /* твоё тело */ }`.
+    static func dictionaryCode(_ text: String) -> String {
+        var result = sanitize(text)
+        if let regex = try? NSRegularExpression(pattern: #"\{[^}]*;[^}]*\}"#) {
+            result = regex.stringByReplacingMatches(
+                in: result,
+                range: NSRange(result.startIndex..., in: result),
+                withTemplate: "{ /* твоё тело */ }"
+            )
+        }
+        return result
+    }
 }
 
 enum TutorHistory {
@@ -670,9 +684,9 @@ struct TutorView: View {
                 }, id: \.term) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.term).font(.headline)
-                        Text(TutorAI.sanitize(item.signature)).font(.caption.monospaced()).foregroundStyle(.green)
+                        Text(TutorAI.dictionaryCode(item.signature)).font(.caption.monospaced()).foregroundStyle(.green)
                         Text(item.explanation).font(.footnote)
-                        Text("Пример: \(TutorAI.sanitize(item.example))").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("Форма: \(TutorAI.dictionaryCode(item.example))").font(.caption.monospaced()).foregroundStyle(.secondary)
                         Text("Частая ошибка: \(item.mistake)").font(.footnote).foregroundStyle(.orange)
                         Text("Подумай: \(item.question)").font(.footnote).foregroundStyle(.blue)
                     }

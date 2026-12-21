@@ -13,6 +13,13 @@ final class ProjectStore: ObservableObject {
         fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Projects", isDirectory: true)
     }
+    private var filesCache: [UUID: [ProjectFile]] = [:]
+    private var contentCache: [String: String] = [:]
+    private func cacheKey(_ file: ProjectFile, _ project: IDEProject) -> String { "\(project.id.uuidString)/\(file.relativePath)" }
+    private func invalidateCache(_ project: IDEProject) {
+        filesCache[project.id] = nil
+        contentCache = contentCache.filter { !$0.key.hasPrefix(project.id.uuidString + "/") }
+    }
     private var metadataURL: URL { root.appendingPathComponent("projects.json") }
     private var settingsURL: URL { root.appendingPathComponent("settings.json") }
 
@@ -243,6 +250,7 @@ final class ProjectStore: ObservableObject {
     }
 
     func deleteProject(_ project: IDEProject) {
+        invalidateCache(project)
         try? fm.removeItem(at: projectURL(project))
         projects.removeAll { $0.id == project.id }
         saveProjects()
@@ -255,6 +263,7 @@ final class ProjectStore: ObservableObject {
     }
 
     func files(in project: IDEProject) -> [ProjectFile] {
+        if let cached = filesCache[project.id] { return cached }
         let base = projectURL(project)
         guard let enumerator = fm.enumerator(at: base, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
         var result: [ProjectFile] = []
@@ -268,7 +277,7 @@ final class ProjectStore: ObservableObject {
             if relative.hasPrefix(".sharplab-backup/") { continue }
             result.append(ProjectFile(relativePath: relative))
         }
-        return result.sorted { left, right in
+        let sorted = result.sorted { left, right in
             func rank(_ file: ProjectFile) -> Int {
                 if file.name == "Program.cs" { return 0 }
                 if file.isCode { return 1 }
@@ -278,11 +287,17 @@ final class ProjectStore: ObservableObject {
             if rank(left) != rank(right) { return rank(left) < rank(right) }
             return left.relativePath.localizedStandardCompare(right.relativePath) == .orderedAscending
         }
+        filesCache[project.id] = sorted
+        return sorted
     }
 
     func read(_ file: ProjectFile, in project: IDEProject) -> String {
+        let key = cacheKey(file, project)
+        if let cached = contentCache[key] { return cached }
         let url = projectURL(project).appendingPathComponent(file.relativePath)
-        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        contentCache[key] = text
+        return text
     }
 
     func write(_ text: String, to file: ProjectFile, in project: IDEProject) {
@@ -296,9 +311,11 @@ final class ProjectStore: ObservableObject {
             try? old.write(to: backup, atomically: true, encoding: .utf8)
         }
         try? text.write(to: url, atomically: true, encoding: .utf8)
+        contentCache[cacheKey(file, project)] = text
     }
 
     func createFile(named name: String, in project: IDEProject) -> ProjectFile? {
+        invalidateCache(project)
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !clean.contains("..") else { return nil }
         let file = ProjectFile(relativePath: clean)
@@ -313,11 +330,13 @@ final class ProjectStore: ObservableObject {
     }
 
     func deleteFile(_ file: ProjectFile, in project: IDEProject) {
+        invalidateCache(project)
         try? fm.removeItem(at: projectURL(project).appendingPathComponent(file.relativePath))
         touch(project)
     }
 
     func renameFile(_ file: ProjectFile, to newName: String, in project: IDEProject) -> ProjectFile? {
+        invalidateCache(project)
         let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !clean.contains("..") else { return nil }
         let source = projectURL(project).appendingPathComponent(file.relativePath)
@@ -333,6 +352,7 @@ final class ProjectStore: ObservableObject {
     }
 
     func importFile(from source: URL, into project: IDEProject) {
+        invalidateCache(project)
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         let target = projectURL(project).appendingPathComponent(source.lastPathComponent)

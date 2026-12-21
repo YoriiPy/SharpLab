@@ -737,8 +737,8 @@ struct CodeEditor: UIViewRepresentable {
 
 // MARK: - SharpLab custom C# keyboard
 
-final class SharpKeyboardView: UIView {
-    enum Mode { case en, ru, symbols, extra }
+final class SharpKeyboardView: UIInputView {
+    enum Mode: String { case en, ru, symbols, extra }
     enum Kind { case letter, symbol, bracket, oper, action, danger, accent, mode }
 
     private let theme: IDETheme
@@ -754,13 +754,17 @@ final class SharpKeyboardView: UIView {
     private let onHide: () -> Void
     private let onRun: () -> Void
 
-    private var mode: Mode = .en
+    private var mode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "sharplab.keyboard.mode") ?? "") ?? .en {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "sharplab.keyboard.mode") }
+    }
     private var shifted = false
     private var capsLocked = false
     private var lastShiftTap = Date.distantPast
     private var backspaceTimer: Timer?
     private var suppressTapUntil: [ObjectIdentifier: Date] = [:]
-    private var previousMode: Mode = .en
+    private var previousMode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "sharplab.keyboard.previousMode") ?? "") ?? .en {
+        didSet { UserDefaults.standard.set(previousMode.rawValue, forKey: "sharplab.keyboard.previousMode") }
+    }
     private let stack = UIStackView()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -790,7 +794,8 @@ final class SharpKeyboardView: UIView {
         self.onHide = onHide
         self.onRun = onRun
         let screen = UIScreen.main.bounds
-        super.init(frame: CGRect(x: 0, y: 0, width: landscape ? max(screen.width, screen.height) : min(screen.width, screen.height), height: 236))
+        super.init(frame: CGRect(x: 0, y: 0, width: landscape ? max(screen.width, screen.height) : min(screen.width, screen.height), height: 236), inputViewStyle: .keyboard)
+        allowsSelfSizing = true
         frame.size.height = targetHeight
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         clipsToBounds = true

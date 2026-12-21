@@ -403,6 +403,9 @@ struct WorkspaceView: View {
     @State private var renameName = ""
     @State private var showingRename = false
     @State private var searchText = ""
+    @State private var searchResults: [(path: String, line: Int, preview: String)] = []
+    @State private var projectSymbols: [String] = []
+    @State private var searchTask: Task<Void, Never>?
     @State private var replaceText = ""
     @State private var goLine = ""
     @State private var status = "Локальный редактор"
@@ -1301,11 +1304,29 @@ struct WorkspaceView: View {
         .presentationDetents([.medium, .large])
     }
 
+    // Поиск по проекту и символы считаются в фоне, главный поток не ждёт.
+    private func refreshProjectSearch() {
+        searchTask?.cancel()
+        let query = searchText
+        let payloads = sourcePayloads()
+        searchTask = Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                (LocalCSharp.search(files: payloads, query: query),
+                 Array(Set(LocalCSharp.symbols(files: payloads))).sorted())
+            }.value
+            guard !Task.isCancelled, query == searchText else { return }
+            searchResults = found.0
+            projectSymbols = found.1
+        }
+    }
+
     private var searchSheet: some View {
         NavigationStack {
             Form {
                 Section("Поиск и замена") {
                     TextField("Найти", text: $searchText).autocorrectionDisabled()
+                        .onAppear { refreshProjectSearch() }
+                        .onChange(of: searchText) { _ in refreshProjectSearch() }
                     TextField("Заменить", text: $replaceText).autocorrectionDisabled()
                     Button("Найти следующее") {
                         guard !searchText.isEmpty else { return }
@@ -1337,14 +1358,14 @@ struct WorkspaceView: View {
                     }
                 }
                 Section("Структура проекта") {
-                    ForEach(Array(Set(LocalCSharp.symbols(files: sourcePayloads()))).sorted(), id: \.self) { symbol in
+                    ForEach(projectSymbols, id: \.self) { symbol in
                         Button(symbol) {
                             searchText = symbol
                         }
                     }
                 }
                 Section("Поиск по проекту") {
-                    ForEach(Array(LocalCSharp.search(files: sourcePayloads(), query: searchText).enumerated()), id: \.offset) { _, result in
+                    ForEach(Array(searchResults.enumerated()), id: \.offset) { _, result in
                         Button {
                             if let file = files.first(where: { $0.relativePath == result.path }) { open(file) }
                             showSearch = false
