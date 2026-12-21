@@ -11,6 +11,7 @@ enum EditorCommand: Equatable {
     case insertPair(String)
     case find(String)
     case duplicateLine, deleteLine, toggleComment
+    case moveLineUp, moveLineDown, indentLine, outdentLine, selectLine
 }
 
 struct CodeEditor: UIViewRepresentable {
@@ -244,6 +245,57 @@ struct CodeEditor: UIViewRepresentable {
                 view.selectedRange = NSRange(location: min(lineRange.location + (newLine as NSString).length, (view.text as NSString).length), length: 0)
                 highlight(view)
                 parent.onTextChanged()
+            case .moveLineUp, .moveLineDown:
+                let direction = command == .moveLineUp ? -1 : 1
+                let ns = view.text as NSString
+                let cursor = min(view.selectedRange.location, ns.length)
+                let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
+                let column = cursor - lineRange.location
+                var lines = view.text.components(separatedBy: "\n")
+                let before = ns.substring(to: lineRange.location)
+                let lineIndex = before.isEmpty ? 0 : before.components(separatedBy: "\n").count - 1
+                let target = lineIndex + direction
+                if lines.indices.contains(lineIndex), lines.indices.contains(target) {
+                    lines.swapAt(lineIndex, target)
+                    view.text = lines.joined(separator: "\n")
+                    parent.text = view.text
+                    let newOffset = lines.prefix(target).reduce(0) { $0 + ($1 as NSString).length + 1 }
+                    view.selectedRange = NSRange(location: min(newOffset + column, (view.text as NSString).length), length: 0)
+                    highlight(view)
+                    parent.onTextChanged()
+                }
+            case .indentLine, .outdentLine:
+                let ns = view.text as NSString
+                let cursor = min(view.selectedRange.location, ns.length)
+                let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
+                let line = ns.substring(with: lineRange)
+                let newLine: String
+                var cursorShift = 0
+                if command == .indentLine {
+                    newLine = "    " + line
+                    cursorShift = 4
+                } else if line.hasPrefix("    ") {
+                    newLine = String(line.dropFirst(4))
+                    cursorShift = -4
+                } else if line.hasPrefix("\t") {
+                    newLine = String(line.dropFirst())
+                    cursorShift = -1
+                } else {
+                    newLine = line
+                }
+                if newLine != line {
+                    view.text = ns.replacingCharacters(in: lineRange, with: newLine)
+                    parent.text = view.text
+                    view.selectedRange = NSRange(location: max(lineRange.location, min(cursor + cursorShift, (view.text as NSString).length)), length: 0)
+                    highlight(view)
+                    parent.onTextChanged()
+                }
+            case .selectLine:
+                let ns = view.text as NSString
+                let lineRange = ns.lineRange(for: NSRange(location: min(view.selectedRange.location, ns.length), length: 0))
+                let length = lineRange.length > 0 && ns.substring(with: lineRange).hasSuffix("\n") ? lineRange.length - 1 : lineRange.length
+                view.selectedRange = NSRange(location: lineRange.location, length: max(0, length))
+                view.becomeFirstResponder()
             case .find(let query):
                 guard !query.isEmpty else { break }
                 let ns = view.text as NSString

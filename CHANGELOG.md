@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.9.0
+- Editor commands: move line up/down, indent/outdent line, select line in quick actions menu.
+
 ## 3.8.0
 - Local Dictionary.TryGetValue with out var, string TrimStart/TrimEnd, Math Log/Exp/Sin/Cos/Tan, List.AddRange; IntelliSense and self-tests updated.
 

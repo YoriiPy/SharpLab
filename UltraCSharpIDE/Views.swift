@@ -283,6 +283,11 @@ struct WorkspaceView: View {
                     Button { command = .duplicateLine } label: { Label("Дублировать строку", systemImage: "plus.square.on.square") }
                     Button { command = .deleteLine } label: { Label("Удалить строку", systemImage: "trash") }
                     Button { command = .toggleComment } label: { Label("Комментарий строки", systemImage: "text.bubble") }
+                    Button { command = .moveLineUp } label: { Label("Строку вверх", systemImage: "arrow.up") }
+                    Button { command = .moveLineDown } label: { Label("Строку вниз", systemImage: "arrow.down") }
+                    Button { command = .indentLine } label: { Label("Добавить отступ", systemImage: "increase.indent") }
+                    Button { command = .outdentLine } label: { Label("Убрать отступ", systemImage: "decrease.indent") }
+                    Button { command = .selectLine } label: { Label("Выделить строку", systemImage: "selection.pin.in.out") }
                     Button { command = .replaceAll(formatCode(text)) } label: { Label("Форматировать отступы", systemImage: "text.alignleft") }
                     Button { command = .replaceAll(LocalCSharp.quickFix(text: text)); status = "Локальные исправления применены" } label: { Label("Исправить локально", systemImage: "wrench.and.screwdriver") }
                     Button {
