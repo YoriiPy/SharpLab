@@ -790,9 +790,12 @@ enum LocalCSharp {
         if result.contains("Console.") && !result.contains("using System;") && !result.contains("using System\n") {
             result = "using System;\n" + result
         }
+        let controlPrefixes = ["if ", "if(", "while ", "while(", "for ", "for(", "foreach ", "foreach(", "switch ", "switch(", "catch ", "catch(", "else", "using ", "using(", "lock ", "lock(", "//", "/*", "*", "return ", "case ", "default"]
         var lines = result.components(separatedBy: "\n").map { raw -> String in
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if (line.hasPrefix("Console.") || line.contains(" = ") || (line.hasSuffix(")") && line.contains("."))) && !line.hasSuffix(";") && !line.hasSuffix("{") && !line.hasSuffix("}") && !line.isEmpty {
+            let isControl = controlPrefixes.contains { line.hasPrefix($0) }
+            let looksLikeStatement = line.hasPrefix("Console.") || line.contains(" = ") || (line.hasSuffix(")") && line.contains("."))
+            if looksLikeStatement && !isControl && !line.hasSuffix(";") && !line.hasSuffix("{") && !line.hasSuffix("}") && !line.hasSuffix(",") && !line.isEmpty {
                 return raw + ";"
             }
             return raw
@@ -886,6 +889,8 @@ enum LocalCSharp {
         results.append(("Диагностики LOCAL009-010", semicolonCodes.contains("LOCAL009") && semicolonCodes.contains("LOCAL010"), semicolonCodes.sorted().joined(separator: ", ")))
         results.append(("Комментарий не ошибка", !commentDiagnostics.contains { $0.severity == "Error" }, "\(commentDiagnostics.count) диагностик"))
         let renamed = rename(files: [SourcePayload(path: "Program.cs", text: "class Player { } // Player в комментарии\nclass P { static void Main() { var p = new Player(); Console.WriteLine(\"Player\"); } }")], oldName: "Player", newName: "Hero").first?.text ?? ""
+        let fixed = quickFix(text: "using System;\nclass P { static void Main() { int x = 1; if (x.ToString().Contains(\"1\")) { Console.WriteLine(x) } } }")
+        results.append(("QuickFix не ставит ; после if", fixed.contains("if (x.ToString().Contains(\"1\")) {") && fixed.contains("Console.WriteLine(x);"), fixed))
         results.append(("Rename не трогает строки", renamed.contains("class Hero") && renamed.contains("new Hero()") && renamed.contains("\"Player\"") && renamed.contains("// Player"), renamed))
         return results
     }

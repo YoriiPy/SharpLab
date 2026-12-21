@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 7.4.0
+- QuickFix no longer appends ; after if/while/for/foreach/switch/catch/else/using lines or comments. New self-test (49 total).
+
 ## 7.3.0
 - Local rename matches on blanked text: symbol mentions inside strings and comments are no longer renamed. New self-test (48 total).
 
