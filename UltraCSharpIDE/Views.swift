@@ -259,6 +259,7 @@ struct WorkspaceView: View {
     @State private var showTutor = false
     @State private var signatureHelp: String?
     @State private var consoleTab = 0
+    @State private var editorScrollY: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -295,6 +296,9 @@ struct WorkspaceView: View {
                     },
                     onTextChanged: scheduleAnalysis,
                     onCursorChanged: updateLocalIntelliSense,
+                    onScroll: { offsetY in
+                        if abs(editorScrollY - offsetY) > 0.5 { editorScrollY = offsetY }
+                    },
                     onQuickInfo: { offset in
                         cursor = offset
                         quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: offset)
@@ -519,11 +523,12 @@ struct WorkspaceView: View {
     private var lineNumbers: some View {
         let count = min(2000, max(1, text.components(separatedBy: "\n").count))
         return Text((1...count).map(String.init).joined(separator: "\n"))
-            .font(.system(size: store.settings.fontSize - 2, design: .monospaced))
+            .font(.system(size: store.settings.fontSize, design: .monospaced))
+            .lineSpacing(store.settings.fontSize * 0.21)
             .foregroundStyle(.secondary.opacity(0.55))
             .multilineTextAlignment(.trailing)
             .frame(width: 34, alignment: .trailing)
-            .padding(.top, 12)
+            .offset(y: 12 - editorScrollY)
             .allowsHitTesting(false)
     }
 

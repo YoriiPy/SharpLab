@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.4.0
-          name: SharpLab 3.4.0
-          body: "SharpLab latest — video bug fixes, IntelliSense popup, signature help, local tutor AI."
+          tag_name: v3.4.1
+          name: SharpLab 3.4.1
+          body: "SharpLab latest — video fixes, IntelliSense, tutor AI with patterns, gutter scroll sync, backend 3.4.1."
           files: SharpLab.ipa

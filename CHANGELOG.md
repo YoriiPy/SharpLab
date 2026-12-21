@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.4.1
+- Gutter line numbers follow editor scroll, tutor game patterns, ex.Message self-test, backend health version 3.4.1 deployed and smoke-tested.
+
 ## 3.4.0
 - Video bug fixes: settings docs on separate screen, opens Program.cs not .csproj, compact IDE bottom bar, namespace/class never get (), breadcrumbs without (), Console. IntelliSense popup immediately, missing semicolon and namespace/class() are local errors, run blocked with explanation, keyboard accessory starts with ; . . ,
 - IntelliSense rewrite: member popup with kind icons, signatures, docs, ranking, cursor inside method parentheses, user classes/objects/variables, signature help, Quick Info on long press.

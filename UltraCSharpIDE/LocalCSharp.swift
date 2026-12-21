@@ -696,6 +696,7 @@ enum LocalCSharp {
             ("VM остаток", "using System; class P{static void Main(){Console.WriteLine(17%5);}}", "2"),
             ("VM приоритет", "using System; class P{static void Main(){Console.WriteLine(2+3*4);}}", "14"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB"),
+            ("ex.Message", "using System; class P{static void Main(){try{throw new Exception(\"boom\");}catch(Exception ex){Console.WriteLine(ex.Message);}}}", "boom"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
         var results = cases.map { name, code, expected in

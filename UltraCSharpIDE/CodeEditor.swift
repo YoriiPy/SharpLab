@@ -22,6 +22,7 @@ struct CodeEditor: UIViewRepresentable {
     var onTextChanged: () -> Void
     var onCursorChanged: () -> Void = {}
     var onQuickInfo: (Int) -> Void = { _ in }
+    var onScroll: (CGFloat) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -90,6 +91,10 @@ struct CodeEditor: UIViewRepresentable {
             parent.cursor = textView.selectedRange.location
             scheduleHighlight(textView)
             parent.onTextChanged()
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            parent.onScroll(scrollView.contentOffset.y)
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
