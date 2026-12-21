@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 4.5.0
+- Snippets: while, switch, method, property, List, Dictionary, enum, interface, TryParse input, Main.
+
 ## 4.4.0
 - Local documentation: Environment, Guid, Math.Clamp, string.Join/Format, enum, interface, properties, ref/out, null operators, ternary.
 

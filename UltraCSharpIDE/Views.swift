@@ -940,6 +940,16 @@ struct WorkspaceView: View {
                     Button("foreach") { command = .insert("foreach (var item in items) {\n    \n}"); showSearch = false }
                     Button("class") { command = .insert("class NewClass\n{\n    \n}"); showSearch = false }
                     Button("try/catch") { command = .insert("try {\n    \n} catch (Exception ex) {\n    Console.WriteLine(ex.Message);\n}"); showSearch = false }
+                    Button("while") { command = .insert("while () {\n    \n}"); showSearch = false }
+                    Button("switch") { command = .insert("switch () {\n    case 1:\n        break;\n    default:\n        break;\n}"); showSearch = false }
+                    Button("метод") { command = .insert("static void Method()\n{\n    \n}"); showSearch = false }
+                    Button("свойство") { command = .insert("public int Health { get; set; }"); showSearch = false }
+                    Button("List") { command = .insert("List<int> numbers = new();"); showSearch = false }
+                    Button("Dictionary") { command = .insert("Dictionary<string, int> prices = new();"); showSearch = false }
+                    Button("enum") { command = .insert("enum EnemyState { Patrol, Chase, Search, Attack }"); showSearch = false }
+                    Button("interface") { command = .insert("interface IInteractable\n{\n    void Interact();\n}"); showSearch = false }
+                    Button("TryParse ввод") { command = .insert("if (int.TryParse(Console.ReadLine(), out var number)) {\n    \n}"); showSearch = false }
+                    Button("Main") { command = .insert("static void Main()\n{\n    \n}"); showSearch = false }
                 }
                 Section("Файл") {
                     if let current {
