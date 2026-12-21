@@ -1063,6 +1063,8 @@ enum LocalCSharp {
             ("Побитовые и сдвиги", "using System; class P{static void Main(){Console.WriteLine((1<<3)|2); Console.WriteLine(12&10); Console.WriteLine(12^10); Console.WriteLine(~0); Console.WriteLine(64>>2);}}", "10\n8\n6\n-1\n16"),
             ("?. и ??=", "using System; class Player{public int Health=100;} class P{static void Main(){Player p=null; Console.WriteLine(p?.Health ?? -1); p ??= new Player(); Console.WriteLine(p?.Health); string name=null; name ??= \"Гасан\"; Console.WriteLine(name);}}", "-1\n100\nГасан"),
             ("Array Sort Reverse IndexOf", "using System; class P{static void Main(){int[] a={3,1,2}; Array.Sort(a); Console.WriteLine(string.Join(\",\", a)); Array.Reverse(a); Console.WriteLine(a[0]); Console.WriteLine(Array.IndexOf(a, 2));}}", "1,2,3\n3\n1"),
+            ("Catch по типу", "using System; class P{static void Main(){try{int x=1/0;}catch(FormatException){Console.WriteLine(\"формат\");}catch(DivideByZeroException ex){Console.WriteLine(\"деление: \"+ex.Message);}catch(Exception){Console.WriteLine(\"общая\");}}}", "деление: деление целого числа на ноль"),
+            ("Rethrow сохраняет тип", "using System; class P{static void Boom(){try{int.Parse(\"abc\");}catch{throw;}} static void Main(){try{Boom();}catch(FormatException){Console.WriteLine(\"поймал формат\");}}}", "поймал формат"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1703,7 +1705,7 @@ final class LocalInterpreter {
         }
         if hasKeyword(trimmed, "throw") {
             let expr = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-            return .thrown(expr.isEmpty ? "Exception" : evaluate(expr, env: &env, thisObject: thisObject).text)
+            return .thrown(expr.isEmpty ? (env["__currentException"]?.text ?? "Exception") : evaluate(expr, env: &env, thisObject: thisObject).text)
         }
         if hasKeyword(trimmed, "foreach") {
             return executeForeach(trimmed, env: &env, thisObject: thisObject)
@@ -1871,22 +1873,65 @@ final class LocalInterpreter {
         guard let tryBlock = blockBody(statement) else { return .normal }
         var flow = execute(body: tryBlock, env: &env, thisObject: thisObject)
         if case .thrown(let message) = flow {
-            if let catchRange = statement.range(of: "catch") {
-                let catchPart = String(statement[catchRange.lowerBound...])
-                if let catchBlock = blockBody(catchPart) {
-                    env["ex"] = .string(message)
-                    env["e"] = .string(message)
-                    if let open = catchPart.firstIndex(of: "("), let close = catchPart.firstIndex(of: ")"), open < close {
-                        let inside = String(catchPart[catchPart.index(after: open)..<close])
-                        if let name = inside.split(separator: " ").last.map(String.init), !name.isEmpty {
-                            env[name] = .string(message)
-                        }
-                    }
-                    flow = execute(body: catchBlock, env: &env, thisObject: thisObject)
+            let thrownType = message.split(separator: ":").first.map(String.init) ?? "Exception"
+            let hierarchy: [String: [String]] = [
+                "DivideByZeroException": ["ArithmeticException", "SystemException", "Exception"],
+                "OverflowException": ["ArithmeticException", "SystemException", "Exception"],
+                "ArgumentNullException": ["ArgumentException", "SystemException", "Exception"],
+                "ArgumentOutOfRangeException": ["ArgumentException", "SystemException", "Exception"],
+                "ArgumentException": ["SystemException", "Exception"],
+                "FormatException": ["SystemException", "Exception"],
+                "IndexOutOfRangeException": ["SystemException", "Exception"],
+                "KeyNotFoundException": ["SystemException", "Exception"],
+                "InvalidOperationException": ["SystemException", "Exception"],
+                "NullReferenceException": ["SystemException", "Exception"]
+            ]
+            func matches(_ catchType: String?) -> Bool {
+                guard let catchType, !catchType.isEmpty else { return true }
+                if catchType == thrownType || catchType == "Exception" { return true }
+                if hierarchy[thrownType]?.contains(catchType) == true { return true }
+                var current: String? = thrownType
+                var visited = Set<String>()
+                while let name = current, !visited.contains(name) {
+                    visited.insert(name)
+                    current = classes[name]?.baseName
+                    if current == catchType { return true }
                 }
-            } else {
-                error = message
+                return false
             }
+            var handled = false
+            var searchFrom = statement.startIndex
+            while let catchRange = statement.range(of: "catch", range: searchFrom..<statement.endIndex) {
+                let catchPart = String(statement[catchRange.lowerBound...])
+                searchFrom = catchRange.upperBound
+                guard let catchBlock = blockBody(catchPart) else { continue }
+                var catchType: String? = nil
+                var catchName: String? = nil
+                var whenCondition: String? = nil
+                if let open = catchPart.firstIndex(of: "("),
+                   let brace = catchPart.firstIndex(of: "{"),
+                   open < brace,
+                   let close = catchPart[open..<brace].lastIndex(of: ")") {
+                    let inside = String(catchPart[catchPart.index(after: open)..<close]).trimmingCharacters(in: .whitespaces)
+                    let words = inside.split(separator: " ").map(String.init)
+                    if words.count >= 1 { catchType = words[0] }
+                    if words.count >= 2 { catchName = words[1] }
+                    let afterClose = String(catchPart[catchPart.index(after: close)..<brace]).trimmingCharacters(in: .whitespaces)
+                    if afterClose.hasPrefix("when") {
+                        whenCondition = parenthesized(afterClose)
+                    }
+                }
+                guard matches(catchType) else { continue }
+                env["ex"] = .string(message)
+                env["e"] = .string(message)
+                env["__currentException"] = .string(message)
+                if let catchName { env[catchName] = .string(message) }
+                if let whenCondition, !evaluate(whenCondition, env: &env, thisObject: thisObject).truthy { continue }
+                flow = execute(body: catchBlock, env: &env, thisObject: thisObject)
+                handled = true
+                break
+            }
+            if !handled { error = message }
         }
         if let finallyRange = statement.range(of: "finally") {
             let finallyPart = String(statement[finallyRange.lowerBound...])
@@ -2968,6 +3013,10 @@ private struct ExpressionParser {
                 }
             case .string(let text):
                 switch member {
+                case "Message":
+                    if let colon = text.firstIndex(of: ":"), text[..<colon].hasSuffix("Exception") {
+                        condition = .string(String(text[text.index(after: colon)...]).trimmingCharacters(in: .whitespaces))
+                    } else { condition = .string(text) }
                 case "Length": condition = .int(text.count)
                 case "ToUpper": condition = .string(text.uppercased())
                 case "ToLower": condition = .string(text.lowercased())

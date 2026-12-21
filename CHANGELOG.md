@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 8.26.0
+- Локальный C#: catch различает тип исключения — первый подходящий блок по иерархии (DivideByZeroException ловится ArithmeticException и Exception, но не FormatException), несколько catch подряд, фильтр when, throw; сохраняет исходный тип и сообщение, ex.Message отдаёт сообщение без префикса типа. Релиз 8.25.0 не собрался из-за нехватки macOS-раннеров GitHub, его изменения вошли сюда.
+- Self-tests: 81.
+
 ## 8.25.0
 - Подсказки: добавлены ключевые слова const/readonly/ref/out/params/virtual/override/abstract/sealed/do/is/as/nameof/get/set и другие; подписи твоих методов показывают типы и виды параметров и значения по умолчанию; перегрузки больше не схлопываются в одну подсказку.
 - Диагностика опечаток LOCAL012: ближайшее имя ищется по расстоянию редактирования (Consol → Console, WriteLin → WriteLine), колонка ошибки настоящая.
