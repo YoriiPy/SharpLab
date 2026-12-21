@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 8.0.2
+- CI iOS job now depends on backend, workflow permissions are split by job, and both jobs have timeouts.
+- CI starts the backend on loopback and runs basic smoke tests before building the IPA.
+
 ## 8.0.1
 - Fixed backend runtimeconfig generation found by server publish; backend 8.0.0 deployed and smoke-tested live with sandbox, network, proc and JIT canary checks.
 

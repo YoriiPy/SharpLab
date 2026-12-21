@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sharplab-${{ github.ref }}
@@ -15,6 +15,7 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -22,9 +23,26 @@ jobs:
           dotnet-version: "9.0.x"
       - name: Build Roslyn backend
         run: dotnet build Backend/UltraCSharpBackend.csproj -c Release
+      - name: Smoke Roslyn backend
+        env:
+          IDE_TOKEN: ci-test-token
+          IDE_URLS: http://127.0.0.1:5187
+          REQUIRE_SANDBOX: "0"
+          SHARPLAB_TOKEN: ci-test-token
+          SHARPLAB_BACKEND: http://127.0.0.1:5187
+          SHARPLAB_SMOKE_BASIC: "1"
+        run: |
+          dotnet Backend/bin/Release/net9.0/UltraCSharpBackend.dll > backend.log 2>&1 &
+          trap 'kill $! || true; cat backend.log' EXIT
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5187/health && break; sleep 1; done
+          python3 tests/backend_smoke.py
 
   ios:
+    needs: backend
     runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode

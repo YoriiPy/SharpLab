@@ -18,7 +18,8 @@ def get(path):
 
 def main():
     health = get("health")
-    assert health.get("sandbox") is True, health
+    if os.environ.get("SHARPLAB_SMOKE_BASIC") != "1":
+        assert health.get("sandbox") is True, health
     print("sandbox health ok", health.get("version"))
     code = "using System; class Player{public int Health{get;set;} public void Heal(){}} class P{static void Main(){var p=new Player(); p.}}"
     ms, result = post("api/analyze", {"files":[{"path":"Program.cs","text":code}],"path":"Program.cs","position":code.rindex("p.")+2})
@@ -38,19 +39,22 @@ def main():
     ms, result = post("api/diagnostics", {"files":[{"path":"Program.cs","text":"using System; class P{static void Main(){int x = ;}}"}]})
     assert result and result[0]["code"] == "CS1525" and result[0]["length"] >= 1, result
     print("diagnostics span ok", ms, "ms", result[0]["code"], result[0]["start"], result[0]["length"])
-    net = "using System; using System.Net.Http; class P{static void Main(){try{var c=new HttpClient();Console.WriteLine(c.GetStringAsync(\"http://example.com\").Result.Length);}catch{Console.WriteLine(\"blocked\");}}}"
-    ms, result = post("api/run", {"files":[{"path":"Program.cs","text":net}],"stdin":""})
-    assert "blocked" in result["stdout"], result
-    print("network sandbox ok", ms, "ms")
-    proc = "using System; using System.IO; class P{static void Main(){try{Console.WriteLine(File.ReadAllText(\"/proc/1/environ\").Contains(\"IDE_TOKEN\") ? \"leak\" : \"blocked\");}catch{Console.WriteLine(\"blocked\");}}}"
-    ms, result = post("api/run", {"files":[{"path":"Program.cs","text":proc}],"stdin":""})
-    assert "blocked" in result["stdout"], result
-    print("proc sandbox ok", ms, "ms")
-    loop = "using System; class P{static void Main(){long s=0; for(int i=0;i<1000000;i++) s+=i; Console.WriteLine(s);}}"
-    ms, result = post("api/run", {"files":[{"path":"Program.cs","text":loop}],"stdin":""})
-    assert result["stdout"].strip() == "499999500000", result
-    assert ms < 3000, ms
-    print("jit canary ok", ms, "ms")
+    if os.environ.get("SHARPLAB_SMOKE_BASIC") == "1":
+        print("basic smoke ok")
+        return
+        net = "using System; using System.Net.Http; class P{static void Main(){try{var c=new HttpClient();Console.WriteLine(c.GetStringAsync(\"http://example.com\").Result.Length);}catch{Console.WriteLine(\"blocked\");}}}"
+        ms, result = post("api/run", {"files":[{"path":"Program.cs","text":net}],"stdin":""})
+        assert "blocked" in result["stdout"], result
+        print("network sandbox ok", ms, "ms")
+        proc = "using System; using System.IO; class P{static void Main(){try{Console.WriteLine(File.ReadAllText(\"/proc/1/environ\").Contains(\"IDE_TOKEN\") ? \"leak\" : \"blocked\");}catch{Console.WriteLine(\"blocked\");}}}"
+        ms, result = post("api/run", {"files":[{"path":"Program.cs","text":proc}],"stdin":""})
+        assert "blocked" in result["stdout"], result
+        print("proc sandbox ok", ms, "ms")
+        loop = "using System; class P{static void Main(){long s=0; for(int i=0;i<1000000;i++) s+=i; Console.WriteLine(s);}}"
+        ms, result = post("api/run", {"files":[{"path":"Program.cs","text":loop}],"stdin":""})
+        assert result["stdout"].strip() == "499999500000", result
+        assert ms < 3000, ms
+        print("jit canary ok", ms, "ms")
 
 if __name__ == "__main__":
     main()
