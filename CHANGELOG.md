@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 8.12.0
+- Video fixes: token highlight is applied after font/typing attributes so colors are no longer wiped to monochrome; custom keyboard frame follows the window in landscape; settings sliders stack vertically and the keyboard preview is clipped to its row; breadcrumbs show namespace > class > method without duplicating the file tab; tutor banner wraps to two lines; completion popup is compact (12 rows); ex.Message resolves in catch blocks.
+
 ## 8.11.0
 - Analysis off the main thread: local completions, signature help and diagnostics run detached with a generation guard, so typing never waits and stale results cannot overwrite fresh ones.
 - Keyboard: long-press and swipe alternates no longer double-insert the plain key on touch-up (letters, symbols, mode, backspace, space-pan); snippet keys land the cursor inside the snippet.

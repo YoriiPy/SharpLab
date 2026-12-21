@@ -2891,6 +2891,9 @@ private struct ExpressionParser {
                     if parts[0] == "this", let thisObject {
                         return thisObject.fields[parts[1]] ?? .null
                     }
+                    if parts[1] == "Message", let stored = env[parts[0]], case .string(let message) = stored {
+                        return .string(message)
+                    }
                     if let staticVal = interpreter.staticValue(parts[0], parts[1]) {
                         return staticVal
                     }

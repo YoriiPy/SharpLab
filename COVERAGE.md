@@ -34,7 +34,9 @@ Thematic checklist only. No book text is copied into the app or repository.
 - Server Roslyn compiler with JIT in sandbox, automatic
 
 ## Remaining
-- AST interpreter, reference semantics, overloads, static storage, exception propagation, interfaces implementation checks
+- AST interpreter, collection reference semantics (List/Dictionary aliasing), exception propagation edges, interfaces implementation checks
+- Overloads by arity/type and static field storage: local yes (8.11.0)
+- Unknown name/member diagnostics LOCAL012: local yes (8.11.0)
 
 ## 8.x additions
 - Vec3 learning vector: local yes, not UnityEngine
