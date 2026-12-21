@@ -98,7 +98,7 @@ struct LocalClass {
 }
 
 enum LocalCSharp {
-    static let keywords = ["using", "namespace", "class", "struct", "interface", "enum", "public", "private", "protected", "static", "void", "int", "double", "float", "bool", "string", "char", "var", "if", "else", "while", "for", "foreach", "return", "break", "continue", "new", "true", "false", "null", "this", "base", "switch", "case", "default", "try", "catch", "finally", "throw", "async", "await", "Task", "List", "Dictionary", "Console", "Math", "Convert", "String", "DateTime", "Random", "Vec3"]
+    static let keywords = ["using", "namespace", "class", "struct", "interface", "enum", "public", "private", "protected", "static", "void", "int", "double", "float", "bool", "string", "char", "var", "if", "else", "while", "for", "foreach", "return", "break", "continue", "new", "true", "false", "null", "this", "base", "switch", "case", "default", "try", "catch", "finally", "throw", "async", "await", "const", "readonly", "ref", "out", "params", "virtual", "override", "abstract", "sealed", "do", "is", "as", "nameof", "get", "set", "record", "delegate", "event", "operator", "checked", "unchecked", "sizeof", "typeof", "long", "decimal", "Task", "List", "Dictionary", "Console", "Math", "Convert", "String", "DateTime", "Random", "Vec3"]
     struct DocumentationItem { let title: String; let signature: String; let text: String }
     static let documentation: [DocumentationItem] = [
         DocumentationItem(title: "Console.WriteLine", signature: "void WriteLine(object value)", text: "Печатает значение и перевод строки. Пример: Console.WriteLine(\"Привет\");"),
@@ -414,6 +414,24 @@ enum LocalCSharp {
         return result
     }
 
+    private static func methodSignature(_ method: LocalMethod) -> String {
+        let params = method.parameters.enumerated().map { index, name in
+            var part = ""
+            if index < method.parameterKinds.count, !method.parameterKinds[index].isEmpty {
+                part += method.parameterKinds[index] + " "
+            }
+            if index < method.parameterTypes.count, !method.parameterTypes[index].isEmpty {
+                part += method.parameterTypes[index] + " "
+            }
+            part += name
+            if index < method.parameterDefaults.count, let fallback = method.parameterDefaults[index] {
+                part += " = " + fallback
+            }
+            return part
+        }.joined(separator: ", ")
+        return "\(method.returnType) \(method.name)(\(params))"
+    }
+
     static func completions(files: [SourcePayload], currentPath: String, text: String, cursor: Int) -> [CompletionItem] {
         let ns = text as NSString
         let safeCursor = max(0, min(cursor, ns.length))
@@ -470,7 +488,7 @@ enum LocalCSharp {
                         candidates.append(Candidate(display: fieldName, insert: fieldName, detail: "\(fieldType) \(current).\(fieldName) — поле или свойство твоего класса", kind: "property"))
                     }
                     for method in localClass.methods.values.sorted(by: { $0.name < $1.name }) {
-                        candidates.append(Candidate(display: method.name, insert: method.name + "()", detail: "\(current).\(method.name)(\(method.parameters.joined(separator: ", "))) — метод твоего класса", kind: "method", cursorOffset: -1))
+                        candidates.append(Candidate(display: method.name, insert: method.name + "()", detail: "\(current).\(methodSignature(method)) — метод твоего класса", kind: "method", cursorOffset: -1))
                     }
                     currentType = localClass.baseName
                 }
@@ -496,7 +514,7 @@ enum LocalCSharp {
             for (className, localClass) in classes.sorted(by: { $0.key < $1.key }) {
                 candidates.append(Candidate(display: className, insert: className, detail: "class \(className)" + (localClass.baseName.map { " : \($0)" } ?? "") + " — твой класс, без скобок", kind: "class"))
                 for method in localClass.methods.values {
-                    candidates.append(Candidate(display: method.name, insert: method.name + "()", detail: "\(className).\(method.name)(\(method.parameters.joined(separator: ", "))) — метод твоего класса", kind: "method", cursorOffset: -1))
+                    candidates.append(Candidate(display: method.name, insert: method.name + "()", detail: "\(className).\(methodSignature(method)) — метод твоего класса", kind: "method", cursorOffset: -1))
                 }
             }
             let typeBoost: [String: Int] = ["Console": -6, "Math": -3, "Convert": -2, "String": -2, "List": -3, "Dictionary": -3, "Random": -2, "DateTime": -1, "Exception": 9]
@@ -560,7 +578,7 @@ enum LocalCSharp {
                 if left.display.count != right.display.count { return left.display.count < right.display.count }
                 return left.display < right.display
             }
-            .filter { seen.insert($0.display).inserted }
+            .filter { seen.insert($0.display + "|" + $0.detail).inserted }
         _ = isMemberAccess
         return ranked.prefix(50).map {
             CompletionItem(displayText: $0.display, insertText: $0.insert, detail: $0.detail, kind: $0.kind, cursorOffset: $0.cursorOffset)
@@ -646,6 +664,30 @@ enum LocalCSharp {
             }
         }
         return nil
+    }
+
+    private static func editDistance(_ left: String, _ right: String) -> Int {
+        let a = Array(left.lowercased())
+        let b = Array(right.lowercased())
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var previous = Array(0...b.count)
+        for i in 1...a.count {
+            var current = [i]
+            for j in 1...b.count {
+                current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)))
+            }
+            previous = current
+        }
+        return previous[b.count]
+    }
+
+    private static func closestName(_ name: String, in candidates: [String]) -> String? {
+        candidates
+            .map { ($0, editDistance(name, $0)) }
+            .filter { $0.1 <= 2 || $0.0.hasPrefix(name) || name.hasPrefix($0.0) }
+            .sorted { $0.1 < $1.1 }
+            .first?.0
     }
 
     static func diagnostics(files: [SourcePayload]) -> [DiagnosticItem] {
@@ -804,9 +846,10 @@ enum LocalCSharp {
                         let root = String(stripped[range])
                         if known.contains(root) || reported.contains(root) { continue }
                         reported.insert(root)
-                        let suggestion = known.filter { $0.hasPrefix(root) || root.hasPrefix($0) }.sorted().first
+                        let suggestion = closestName(root, in: Array(known))
                         let line = stripped[..<range.lowerBound].components(separatedBy: "\n").count
-                        result.append(DiagnosticItem(path: file.path, line: line, column: 1, severity: "Error",
+                        let column = (stripped[..<range.lowerBound].components(separatedBy: "\n").last?.count ?? 0) + 1
+                        result.append(DiagnosticItem(path: file.path, line: line, column: column, severity: "Error",
                             message: "Неизвестное имя \(root)." + (suggestion.map { " Может, ты хотел \($0)?" } ?? " Проверь написание или объявление."),
                             code: "LOCAL012"))
                     }
@@ -819,9 +862,10 @@ enum LocalCSharp {
                         let member = String(stripped[memberRange])
                         let knownMembers = (memberInfos[owner] ?? []).map { $0.name }
                         if !knownMembers.contains(member) {
-                            let suggestion = knownMembers.first { $0.hasPrefix(member) || member.hasPrefix($0) }
+                            let suggestion = closestName(member, in: knownMembers)
                             let line = stripped[..<memberRange.lowerBound].components(separatedBy: "\n").count
-                            result.append(DiagnosticItem(path: file.path, line: line, column: 1, severity: "Error",
+                            let column = (stripped[..<memberRange.lowerBound].components(separatedBy: "\n").last?.count ?? 0) + 1
+                            result.append(DiagnosticItem(path: file.path, line: line, column: column, severity: "Error",
                                 message: "У \(owner) нет члена \(member)." + (suggestion.map { " Может, ты хотел \($0)?" } ?? ""),
                                 code: "LOCAL012"))
                         }
@@ -1018,6 +1062,7 @@ enum LocalCSharp {
             ("Префикс и постфикс", "using System; class P{static void Main(){int x=5; Console.WriteLine(x++); Console.WriteLine(x); Console.WriteLine(++x); Console.WriteLine(x--); Console.WriteLine(--x);}}", "5\n6\n7\n7\n5"),
             ("Побитовые и сдвиги", "using System; class P{static void Main(){Console.WriteLine((1<<3)|2); Console.WriteLine(12&10); Console.WriteLine(12^10); Console.WriteLine(~0); Console.WriteLine(64>>2);}}", "10\n8\n6\n-1\n16"),
             ("?. и ??=", "using System; class Player{public int Health=100;} class P{static void Main(){Player p=null; Console.WriteLine(p?.Health ?? -1); p ??= new Player(); Console.WriteLine(p?.Health); string name=null; name ??= \"Гасан\"; Console.WriteLine(name);}}", "-1\n100\nГасан"),
+            ("Array Sort Reverse IndexOf", "using System; class P{static void Main(){int[] a={3,1,2}; Array.Sort(a); Console.WriteLine(string.Join(\",\", a)); Array.Reverse(a); Console.WriteLine(a[0]); Console.WriteLine(Array.IndexOf(a, 2));}}", "1,2,3\n3\n1"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1740,6 +1785,19 @@ final class LocalInterpreter {
             }
             return .normal
         }
+        if trimmed.hasPrefix("Array.Sort(") || trimmed.hasPrefix("Array.Reverse("),
+           let open = trimmed.firstIndex(of: "("), trimmed.hasSuffix(")") {
+            let target = String(trimmed[trimmed.index(after: open)..<trimmed.index(before: trimmed.endIndex)]).trimmingCharacters(in: .whitespaces)
+            if case .array(let values) = env[target] ?? .null {
+                env[target] = .array(trimmed.hasPrefix("Array.Sort(")
+                    ? values.sorted { left, right in
+                        if case .string = left, case .string = right { return left.text < right.text }
+                        return left.number < right.number
+                      }
+                    : Array(values.reversed()))
+            }
+            return .normal
+        }
         if let assignment = parseAssignment(trimmed) {
             let value = evaluate(assignment.expression, env: &env, thisObject: thisObject)
             let bareTarget = assignment.target.trimmingCharacters(in: .whitespaces)
@@ -1983,6 +2041,20 @@ final class LocalInterpreter {
     fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?, refTargets: [(Int, String)] = [], namedArguments: [(Int, String)] = []) -> LocalValue {
         if name == "Guid.NewGuid" {
             return .string(UUID().uuidString.lowercased())
+        }
+        if name == "Array.IndexOf" {
+            guard case .array(let values) = arguments.first ?? .null else { return .int(-1) }
+            let wanted = arguments.count > 1 ? arguments[1].text : ""
+            return .int(values.firstIndex { $0.text == wanted } ?? -1)
+        }
+        if name == "Random.Shared.Next" || name == "Shared.Next" {
+            if arguments.count >= 2 {
+                let low = safeClampedInt(arguments[0].number)
+                let high = safeClampedInt(arguments[1].number)
+                return .int(high > low ? Int.random(in: low..<high) : low)
+            }
+            let high = max(1, safeClampedInt(arguments.first?.number ?? 1))
+            return .int(Int.random(in: 0..<high))
         }
         if name == "Task.Delay" || name == "Thread.Sleep" {
             let milliseconds = min(sleepBudgetMs, max(0, safeClampedInt(arguments.first?.number ?? 0)))
