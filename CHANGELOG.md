@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 4.6.0
+- Project templates: EnemyAI (enum + switch brain) and Shop (Dictionary prices + input).
+
 ## 4.5.0
 - Snippets: while, switch, method, property, List, Dictionary, enum, interface, TryParse input, Main.
 

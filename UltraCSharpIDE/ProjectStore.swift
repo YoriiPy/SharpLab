@@ -75,6 +75,69 @@ final class ProjectStore: ObservableObject {
                 }
             }
             """
+        case "EnemyAI":
+            program = """
+            using System;
+
+            enum EnemyState { Patrol, Chase, Search, Attack }
+
+            static class Program
+            {
+                static void Main()
+                {
+                    double distance = 1.5;
+                    bool visible = true;
+                    EnemyState state;
+                    if (distance <= 2 && visible) state = EnemyState.Attack;
+                    else if (visible) state = EnemyState.Chase;
+                    else if (distance <= 12) state = EnemyState.Search;
+                    else state = EnemyState.Patrol;
+                    switch (state)
+                    {
+                        case EnemyState.Attack:
+                            Console.WriteLine("Враг атакует!");
+                            break;
+                        case EnemyState.Chase:
+                            Console.WriteLine("Враг преследует");
+                            break;
+                        case EnemyState.Search:
+                            Console.WriteLine("Враг ищет");
+                            break;
+                        default:
+                            Console.WriteLine("Враг патрулирует");
+                            break;
+                    }
+                }
+            }
+            """
+        case "Shop":
+            program = """
+            using System;
+            using System.Collections.Generic;
+
+            static class Program
+            {
+                static void Main()
+                {
+                    var prices = new Dictionary<string, int>();
+                    prices["аптечка"] = 50;
+                    prices["батарейка"] = 30;
+                    prices["нож"] = 25;
+                    Console.WriteLine("Магазин:");
+                    foreach (var item in prices) Console.WriteLine($"{item.Key} - {item.Value} ₽");
+                    Console.Write("Что купить? ");
+                    string choice = Console.ReadLine();
+                    if (prices.ContainsKey(choice))
+                    {
+                        Console.WriteLine($"Куплено: {choice} за {prices[choice]} ₽");
+                    }
+                    else
+                    {
+                        Console.WriteLine("Такого товара нет");
+                    }
+                }
+            }
+            """
         default:
             program = """
             using System;
