@@ -32,6 +32,7 @@ if (string.IsNullOrEmpty(token) && !listenUrls.Contains("127.0.0.1") && !listenU
     throw new InvalidOperationException("IDE_TOKEN is required for non-loopback listening (fail-closed).");
 var pairings = new ConcurrentDictionary<string, Pairing>();
 var analyzeCache = new ConcurrentDictionary<string, AnalyzeDto>();
+var runDllCache = new ConcurrentDictionary<string, byte[]>();
 var runSemaphore = new SemaphoreSlim(2, 2);
 var analyzeSemaphore = new SemaphoreSlim(4, 4);
 string CacheKey(object value) => Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value)));
@@ -71,7 +72,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "6.9.0",
+    version = "7.8.0",
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
 }));
@@ -84,7 +85,9 @@ app.MapPost("/api/pair/start", () =>
     if (pairings.Count >= 20)
         return Results.StatusCode(StatusCodes.Status429TooManyRequests);
     var id = Guid.NewGuid().ToString("N");
-    var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+    string code;
+    do { code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString(); }
+    while (pairings.Values.Any(x => x.Code == code && x.ExpiresAt >= DateTimeOffset.UtcNow));
     pairings[id] = new Pairing(code, false, null, DateTimeOffset.UtcNow.AddMinutes(10));
     return Results.Ok(new PairStartDto(id, code));
 });
@@ -321,7 +324,7 @@ static LocationDto ToLocation(Location location)
 
 app.MapPost("/api/rename", async (RenameRequest request) =>
 {
-    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
+    if (!ValidFiles(request.Files) || !IsValidIdentifier(request.NewName)) return Results.BadRequest(new { error = "Invalid rename request" });
     var document = CreateDocument(new CompletionRequest(request.Files, request.Path, request.Position));
     if (document is null) return Results.Ok(request.Files);
     var rootNode = await document.GetSyntaxRootAsync();
@@ -407,14 +410,20 @@ app.MapPost("/api/run", async (RunRequest request) =>
     try
     {
         var dllPath = Path.Combine(directory, "UserProgram.dll");
-        await using (var stream = File.Create(dllPath))
+        var runKey = CacheKey(request.Files);
+        if (!runDllCache.TryGetValue(runKey, out var dllBytes))
         {
-            var emit = compilation.Emit(stream);
+            using var memory = new MemoryStream();
+            var emit = compilation.Emit(memory);
             if (!emit.Success)
             {
                 return Results.Ok(new RunDto("", "Ошибка записи сборки.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
             }
+            dllBytes = memory.ToArray();
+            if (runDllCache.Count > 64) runDllCache.Clear();
+            runDllCache[runKey] = dllBytes;
         }
+        await File.WriteAllBytesAsync(dllPath, dllBytes);
 
         await File.WriteAllTextAsync(
             Path.Combine(directory, "UserProgram.runtimeconfig.json"),
@@ -451,9 +460,9 @@ app.MapPost("/api/run", async (RunRequest request) =>
             {
                 var read = await reader.ReadAsync(buffer, 0, buffer.Length);
                 if (read == 0) break;
-                if (builder.Length < 100_000)
-                    builder.Append(buffer, 0, Math.Min(read, 100_000 - builder.Length));
-                if (builder.Length >= 100_000)
+                if (builder.Length < 64_000)
+                    builder.Append(buffer, 0, Math.Min(read, 64_000 - builder.Length));
+                if (builder.Length >= 64_000)
                 {
                     try { process.Kill(entireProcessTree: true); } catch { }
                     break;
@@ -467,7 +476,7 @@ app.MapPost("/api/run", async (RunRequest request) =>
         });
         var stdoutTask = ReadLimited(process.StandardOutput);
         var stderrTask = ReadLimited(process.StandardError);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try
         {
             await process.WaitForExitAsync(timeout.Token);
@@ -475,7 +484,7 @@ app.MapPost("/api/run", async (RunRequest request) =>
         catch (OperationCanceledException)
         {
             try { process.Kill(entireProcessTree: true); } catch { }
-            return Results.Ok(new RunDto(await stdoutTask, "Превышен лимит выполнения 8 секунд.", 124, (int)stopwatch.ElapsedMilliseconds, diagnostics));
+            return Results.Ok(new RunDto(await stdoutTask, "Остановлено: слишком долго (15 секунд).", 124, (int)stopwatch.ElapsedMilliseconds, diagnostics));
         }
 
         var stdout = Limit(await stdoutTask);
@@ -506,6 +515,14 @@ _ = Task.Run(async () =>
 });
 
 app.Run();
+
+bool IsValidIdentifier(string? value)
+{
+    if (string.IsNullOrWhiteSpace(value) || value.Length > 128) return false;
+    var name = value.Trim();
+    if (!(char.IsLetter(name[0]) || name[0] == '_')) return false;
+    return name.All(ch => char.IsLetterOrDigit(ch) || ch == '_');
+}
 
 CSharpCompilation BuildCompilation(IReadOnlyList<SourceFile> files)
 {
@@ -565,7 +582,7 @@ static DiagnosticDto[] ReadDiagnostics(CSharpCompilation compilation, Cancellati
         .ToArray();
 }
 
-static string Limit(string value) => value.Length <= 100_000 ? value : value[..100_000] + "\n[вывод обрезан]";
+static string Limit(string value) => value.Length <= 64_000 ? value : value[..64_000] + "\n[вывод обрезан]";
 
 public sealed record Pairing(string Code, bool Approved, string? Token, DateTimeOffset ExpiresAt);
 public sealed record PairStartDto(string Id, string Code);

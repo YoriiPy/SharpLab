@@ -1,5 +1,11 @@
 # SharpLab changelog
 
+## 7.8.0
+- Backend caches emitted IL by source hash so a repeated Пуск skips Roslyn emit and goes straight to a fresh sandboxed process.
+- Backend run output limit is 64 KB, execution timeout is 15 seconds with a clear stopped message.
+- Pairing codes are unique among active pairings; rename rejects invalid identifiers.
+- Backend health version synced to 7.8.0; duplicate definition return removed.
+
 ## 7.7.0
 - Keyboard extra layer on long-press of the layer key: compound operators, directives, escapes and named snippets, with Назад returning to the previous layer.
 - Accent semicolon key is now in the bottom row of every layer; swipe-up inserts semicolon plus newline.

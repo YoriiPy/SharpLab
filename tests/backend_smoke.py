@@ -21,6 +21,9 @@ def main():
     ms, result = post("api/run", {"files":[{"path":"Program.cs","text":"using System; class P{static void Main(){Console.WriteLine(2+3);}}"}],"stdin":""})
     assert result["stdout"].strip() == "5", result
     print("run ok", ms, "ms")
+    ms, result = post("api/run", {"files":[{"path":"Program.cs","text":"using System; class P{static void Main(){Console.WriteLine(2+3);}}"}],"stdin":""})
+    assert result["stdout"].strip() == "5", result
+    print("run cache ok", ms, "ms")
     code = "class Player{public void Heal(){}} class P{static void Main(){var p=new Player(); p.Heal();}}"
     ms, result = post("api/rename", {"files":[{"path":"Program.cs","text":code}],"path":"Program.cs","position":code.rindex("Heal")+2,"newName":"Cure"})
     assert "Cure" in result[0]["text"] and "Heal" not in result[0]["text"], result
