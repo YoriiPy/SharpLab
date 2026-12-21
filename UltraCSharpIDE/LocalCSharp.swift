@@ -313,6 +313,7 @@ enum LocalCSharp {
             ("Math.Sign", "using System; class P{static void Main(){Console.WriteLine(Math.Sign(-5)+Math.Sign(3));}}", "0"),
             ("List Sort строки", "using System; using System.Collections.Generic; class P{static void Main(){var xs=new List<string>{\"b\",\"a\"}; xs.Sort(); Console.WriteLine(xs[0]);}}", "a"),
             ("bool.Parse", "using System; class P{static void Main(){Console.WriteLine(bool.Parse(\"True\"));}}", "True"),
+            ("Байткод VM", "using System; class P{static void Main(){int x=6; Console.WriteLine((x+4)*3-5);}}", "25"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -827,6 +828,36 @@ final class LocalInterpreter {
     }
 
     private func evaluate(_ expression: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> LocalValue {
+        // Bytecode VM fast path for simple numeric/bool expressions.
+        // Automatic mode choice: supported subset runs locally in the VM,
+        // everything else falls through to the interpreter or server Roslyn.
+        if !expression.contains("\""), !expression.contains("."), !expression.contains("?"),
+           let program = BytecodeCompiler.compile(expression) {
+            var variables: [String: Double] = [:]
+            var complete = true
+            for instruction in program.instructions {
+                if case .loadVar(let name) = instruction {
+                    if let value = env[name] {
+                        variables[name] = value.number
+                    } else if let field = thisObject?.fields[name] {
+                        variables[name] = field.number
+                    } else {
+                        complete = false
+                    }
+                }
+            }
+            if complete, let result = BytecodeVM.run(program, variables: variables) {
+                let isBool = expression.contains("==") || expression.contains("!=")
+                    || expression.contains("<") || expression.contains(">")
+                    || expression.contains("&&") || expression.contains("||")
+                    || expression.trimmingCharacters(in: .whitespaces).hasPrefix("!")
+                if isBool { return .bool(result != 0) }
+                if result == result.rounded() && abs(result) < 9_007_199_254_740_992 {
+                    return .int(Int(result))
+                }
+                return .double(result)
+            }
+        }
         // int.TryParse(text, out var n) / double.TryParse(text, out n)
         if expression.contains("TryParse") {
             let pattern = #"(int|double)\.TryParse\(\s*(.+),\s*out\s+(?:var\s+|int\s+|double\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)"#

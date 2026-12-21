@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.2
-          name: SharpLab 3.0.2
-          body: "SharpLab latest — Enter expands braces block."
+          tag_name: v3.1.0
+          name: SharpLab 3.1.0
+          body: "SharpLab latest — local bytecode compiler and stack VM, automatic mode."
           files: SharpLab.ipa
