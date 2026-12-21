@@ -31,8 +31,9 @@ struct IDESettings: Codable {
     var colorIntensity: Double? = nil
     var animationsEnabled: Bool? = nil
     var focusModeDefault: Bool? = nil
+    var customThemeJSON: String? = nil
 
-    var theme: IDETheme { IDETheme.named(themeName) }
+    var theme: IDETheme { customThemeJSON.flatMap(IDETheme.fromJSON) ?? IDETheme.named(themeName) }
     var useCustomKeyboard: Bool { customKeyboard ?? true }
     var keyboardHeightScale: Double { min(1.35, max(0.7, keyboardScale ?? 0.92)) }
     var keyCornerRadius: Double { min(16, max(2, keyRadius ?? 9)) }

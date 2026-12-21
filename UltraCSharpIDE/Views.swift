@@ -108,6 +108,7 @@ struct SettingsView: View {
     @State private var pairCode = ""
     @State private var selfTestResults: [(name: String, passed: Bool, output: String)] = []
     @State private var keyboardPreviewText = "Console.WriteLine(\"Привет!\");"
+    @State private var themeJSONText = ""
 
     var body: some View {
         NavigationStack {
@@ -145,6 +146,7 @@ struct SettingsView: View {
                             ForEach(IDETheme.all) { theme in
                                 Button {
                                     store.settings.themeName = theme.name
+                                    store.settings.customThemeJSON = nil
                                     store.settings.darkTheme = theme.dark
                                 } label: {
                                     VStack(alignment: .leading, spacing: 5) {
@@ -173,6 +175,27 @@ struct SettingsView: View {
                     }
                     Text("Тема меняет редактор, токены, клавиатуру, панели и подсказки согласованно.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    TextEditor(text: $themeJSONText)
+                        .font(.caption.monospaced())
+                        .frame(height: 150)
+                    HStack {
+                        Button("Экспорт JSON") { themeJSONText = store.settings.theme.json }
+                        Button("Импорт JSON") {
+                            if let theme = IDETheme.fromJSON(themeJSONText) {
+                                store.settings.customThemeJSON = themeJSONText
+                                store.settings.themeName = theme.name
+                                store.settings.darkTheme = theme.dark
+                                status = "Своя тема применена: \(theme.name)"
+                            } else {
+                                status = "JSON темы не понят"
+                            }
+                        }
+                        Button("Сброс", role: .destructive) {
+                            store.settings.customThemeJSON = nil
+                            themeJSONText = ""
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
                 }
                 Section("Клавиатура и красота") {
                     Toggle("Кастомная клавиатура C#", isOn: Binding(

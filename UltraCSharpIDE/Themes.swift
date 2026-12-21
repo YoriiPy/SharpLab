@@ -10,6 +10,14 @@ struct RGB: Equatable {
         g = Double((hex >> 8) & 0xFF) / 255.0
         b = Double(hex & 0xFF) / 255.0
     }
+    var hexString: String {
+        String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
+    }
+    init?(hexString: String) {
+        let value = hexString.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+        guard value.count == 6, let number = UInt32(value, radix: 16) else { return nil }
+        self.init(number)
+    }
     var ui: UIColor { UIColor(red: r, green: g, blue: b, alpha: 1) }
     var color: Color { Color(red: r, green: g, blue: b) }
     func mixed(with other: RGB, amount: Double) -> RGB {
@@ -64,5 +72,41 @@ struct IDETheme: Identifiable, Equatable {
 
     static func named(_ name: String?) -> IDETheme {
         all.first { $0.name == name } ?? all[0]
+    }
+
+    var json: String {
+        let roles: [(String, RGB)] = [
+            ("bg", bg), ("panel", panel), ("base", base), ("keyword", keyword),
+            ("type", type), ("method", method), ("string", string), ("number", number),
+            ("comment", comment), ("op", op), ("property", property), ("accent", accent)
+        ]
+        let body = roles.map { "  \"\($0.0)\": \"\($0.1.hexString)\"" }.joined(separator: ",\n")
+        return "{\n  \"name\": \"\(name)\",\n  \"dark\": \(dark),\n\(body)\n}"
+    }
+
+    static func fromJSON(_ text: String) -> IDETheme? {
+        guard let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        func role(_ key: String, fallback: RGB) -> RGB {
+            if let value = object[key] as? String, let rgb = RGB(hexString: value) { return rgb }
+            return fallback
+        }
+        let baseTheme = all[0]
+        return IDETheme(
+            name: (object["name"] as? String) ?? "Моя тема",
+            dark: (object["dark"] as? Bool) ?? true,
+            bg: role("bg", fallback: baseTheme.bg),
+            panel: role("panel", fallback: baseTheme.panel),
+            base: role("base", fallback: baseTheme.base),
+            keyword: role("keyword", fallback: baseTheme.keyword),
+            type: role("type", fallback: baseTheme.type),
+            method: role("method", fallback: baseTheme.method),
+            string: role("string", fallback: baseTheme.string),
+            number: role("number", fallback: baseTheme.number),
+            comment: role("comment", fallback: baseTheme.comment),
+            op: role("op", fallback: baseTheme.op),
+            property: role("property", fallback: baseTheme.property),
+            accent: role("accent", fallback: baseTheme.accent)
+        )
     }
 }

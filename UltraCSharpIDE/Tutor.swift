@@ -336,12 +336,29 @@ enum TutorAI {
         return TutorReport(
             score: max(5, min(100, score)),
             level: level,
-            strengths: strengths,
-            issues: issues,
-            hints: hints,
-            errorExplanations: diagnostics.prefix(6).map { explain(diagnostic: $0) },
+            strengths: strengths.map(sanitize),
+            issues: issues.map(sanitize),
+            hints: hints.map(sanitize),
+            errorExplanations: diagnostics.prefix(6).map { sanitize(explain(diagnostic: $0)) },
             task: task
         )
+    }
+}
+
+extension TutorAI {
+    // Учебный ИИ не отдаёт готовое решение: длинные фрагменты кода
+    // заменяются наводящим вопросом, короткие подписи остаются.
+    static func sanitize(_ text: String) -> String {
+        let semicolons = text.filter { $0 == ";" }.count
+        let looksLikeSolution = text.contains("static void Main")
+            || text.contains("class Program")
+            || text.contains("namespace ")
+            || semicolons > 2
+            || text.components(separatedBy: "\n").count > 4
+        if looksLikeSolution {
+            return "Подумай сам: какая одна строка здесь главная, а что можно проверить запуском?"
+        }
+        return text
     }
 }
 
@@ -350,19 +367,36 @@ enum TutorHistory {
     private static let doneKey = "sharplab-tutor-done-tasks"
     private static let lastSignatureKey = "sharplab-tutor-last-signature"
     private static let quizKey = "sharplab-tutor-quiz"
+    private static let eventsKey = "sharplab-tutor-error-events-7d"
 
     static func record(diagnostics: [DiagnosticItem]) {
         let signature = diagnostics.map { "\($0.code ?? ""):\($0.line)" }.joined(separator: ",")
         guard UserDefaults.standard.string(forKey: lastSignatureKey) != signature else { return }
         UserDefaults.standard.set(signature, forKey: lastSignatureKey)
         var counts = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]
+        var events = UserDefaults.standard.array(forKey: eventsKey) as? [[String: Any]] ?? []
+        let cutoff = Date().addingTimeInterval(-7 * 24 * 3600).timeIntervalSince1970
+        events.removeAll { (($0["t"] as? Double) ?? 0) < cutoff }
         for diagnostic in diagnostics where diagnostic.severity == "Error" {
-            counts[diagnostic.code ?? "OTHER", default: 0] += 1
+            let code = diagnostic.code ?? "OTHER"
+            counts[code, default: 0] += 1
+            events.append(["code": code, "t": Date().timeIntervalSince1970])
         }
         UserDefaults.standard.set(counts, forKey: countsKey)
+        UserDefaults.standard.set(events, forKey: eventsKey)
     }
 
     static func errorCounts() -> [(code: String, count: Int)] {
+        let cutoff = Date().addingTimeInterval(-7 * 24 * 3600).timeIntervalSince1970
+        let events = (UserDefaults.standard.array(forKey: eventsKey) as? [[String: Any]] ?? [])
+            .filter { (($0["t"] as? Double) ?? 0) >= cutoff }
+        if !events.isEmpty {
+            var counts: [String: Int] = [:]
+            for event in events {
+                counts[(event["code"] as? String) ?? "OTHER", default: 0] += 1
+            }
+            return counts.map { (code: $0.key, count: $0.value) }.sorted { $0.count > $1.count }
+        }
         let counts = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]
         return counts.map { (code: $0.key, count: $0.value) }.sorted { $0.count > $1.count }
     }

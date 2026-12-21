@@ -1,5 +1,10 @@
 # SharpLab changelog
 
+## 8.5.0
+- Tutor output is sanitized so long ready-made code fragments become a guiding question instead of a solution.
+- Tutor error history is counted over the last 7 days.
+- Custom theme JSON export/import with all token roles; selecting a built-in theme clears the custom theme.
+
 ## 8.4.0
 - Keyboard height presets are exact: portrait 196/236/276 pt and landscape 120/150/174 pt, with row height derived from the target.
 
