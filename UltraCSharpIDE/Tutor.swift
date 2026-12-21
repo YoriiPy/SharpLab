@@ -138,6 +138,26 @@ enum TutorAI {
             return "Скобки не сбалансированы: открывающих и закрывающих должно быть поровну. Иди от Main вниз и проверяй каждую пару { }."
         case "LOCAL002":
             return "Не найден Main — программе не с чего стартовать. Нужен static void Main() внутри класса."
+        case "CS1002":
+            return "Строка \(diagnostic.line): Roslyn говорит — не хватает точки с запятой ; в конце оператора."
+        case "CS1513":
+            return "Строка \(diagnostic.line): не хватает закрывающей фигурной скобки }. Проверь пары { } от Main вниз."
+        case "CS0246":
+            return "Строка \(diagnostic.line): тип или namespace не найден. Проверь опечатку и using в начале файла, например using System.Collections.Generic; для List."
+        case "CS0103":
+            return "Строка \(diagnostic.line): имя не существует здесь. Переменная объявлена в другом блоке, с опечаткой или ещё не создана."
+        case "CS1061":
+            return "Строка \(diagnostic.line): у объекта нет такого метода или свойства. Поставь точку и выбери из подсказок IntelliSense."
+        case "CS0029", "CS0266":
+            return "Строка \(diagnostic.line): типы не совпадают. C# не положит строку в int сам — нужен Parse, TryParse или Convert."
+        case "CS0117":
+            return "Строка \(diagnostic.line): у типа нет такого члена. Проверь имя после точки по подсказкам."
+        case "CS0120":
+            return "Строка \(diagnostic.line): нужен объект. Обычный метод или поле нельзя вызывать через имя класса без new."
+        case "CS0161":
+            return "Строка \(diagnostic.line): метод обещал вернуть значение, но не все ветки делают return."
+        case "CS1525":
+            return "Строка \(diagnostic.line): неожиданный символ. Часто это лишняя скобка, запятая или пропущенный оператор перед ним."
         default:
             if diagnostic.message.contains("does not exist") || diagnostic.message.contains("не существует") {
                 return "Строка \(diagnostic.line): имя не найдено. Проверь опечатку, using в начале файла и область видимости переменной."
