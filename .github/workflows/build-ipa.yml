@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.1
-          name: SharpLab 1.1.1
-          body: SharpLab 1.1.1 — full offline mode, local C# analysis and local run, Roslyn server when online.
+          tag_name: v1.2.0
+          name: SharpLab 1.2.0
+          body: SharpLab 1.2.0 — expanded offline C#: arrays, List, Dictionary, foreach, switch, try/catch, constructors, inheritance, string methods, Random, DateTime. Roslyn server when online.
           files: SharpLab.ipa

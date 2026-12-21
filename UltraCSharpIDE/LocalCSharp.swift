@@ -6,6 +6,8 @@ enum LocalValue {
     case bool(Bool)
     case string(String)
     case object(LocalObject)
+    case array([LocalValue])
+    case dictionary([String: LocalValue])
     case null
 
     var text: String {
@@ -16,6 +18,8 @@ enum LocalValue {
         case .bool(let value): return value ? "True" : "False"
         case .string(let value): return value
         case .object(let value): return value.className
+        case .array(let values): return "[" + values.map { $0.text }.joined(separator: ", ") + "]"
+        case .dictionary(let values): return "{" + values.keys.sorted().map { "\($0): \(values[$0]?.text ?? "")" }.joined(separator: ", ") + "}"
         case .null: return ""
         }
     }
@@ -36,7 +40,7 @@ enum LocalValue {
         case .int(let value): return value != 0
         case .double(let value): return value != 0
         case .string(let value): return !value.isEmpty
-        case .object: return true
+        case .object, .array, .dictionary: return true
         case .null: return false
         }
     }
@@ -57,6 +61,7 @@ struct LocalMethod {
 
 struct LocalClass {
     let name: String
+    var baseName: String?
     var fields: [String: String] = [:]
     var methods: [String: LocalMethod] = [:]
 }
@@ -84,7 +89,10 @@ enum LocalCSharp {
         "Convert": ["ToInt32", "ToDouble", "ToString", "ToBoolean"],
         "String": ["Empty", "IsNullOrEmpty", "IsNullOrWhiteSpace", "Format", "Join", "Concat"],
         "DateTime": ["Now", "Today", "UtcNow"],
-        "Random": ["Next", "NextDouble"]
+        "Random": ["Next", "NextDouble"],
+        "string": ["Length", "Contains", "Replace", "ToUpper", "ToLower", "Trim", "Substring", "Split", "StartsWith", "EndsWith", "IndexOf"],
+        "List": ["Add", "Remove", "Contains", "Clear", "Count", "IndexOf", "Sort"],
+        "Dictionary": ["Add", "Remove", "ContainsKey", "ContainsValue", "Clear", "Count", "Keys", "Values"]
     ]
 
     static func completions(files: [SourcePayload], currentPath: String, text: String, cursor: Int) -> [CompletionItem] {
@@ -101,8 +109,19 @@ enum LocalCSharp {
             } else {
                 let typeName = inferType(owner: owner, in: prefix) ?? owner
                 let classes = parseClasses(files)
-                if let localClass = classes[typeName] {
-                    names = Array(localClass.fields.keys) + Array(localClass.methods.keys)
+                var currentType: String? = typeName
+                var visited = Set<String>()
+                while let type = currentType, !visited.contains(type), let localClass = classes[type] {
+                    visited.insert(type)
+                    names += Array(localClass.fields.keys)
+                    names += localClass.methods.values.map { "\($0.name)(\($0.parameters.joined(separator: ", ")))" }
+                    currentType = localClass.baseName
+                }
+                if typeName.hasPrefix("List") || prefix.contains("List<") {
+                    names += ["Add", "Remove", "Contains", "Clear", "Count", "IndexOf", "Sort"]
+                }
+                if typeName.hasPrefix("Dictionary") || prefix.contains("Dictionary<") {
+                    names += ["Add", "Remove", "ContainsKey", "ContainsValue", "Clear", "Count", "Keys", "Values"]
                 }
             }
             names += ["ToString", "Equals", "GetHashCode", "GetType"]
@@ -112,8 +131,10 @@ enum LocalCSharp {
         }
 
         var seen = Set<String>()
-        return names.filter { seen.insert($0).inserted }.prefix(60).map {
-            CompletionItem(displayText: $0, insertText: $0, detail: "Локально, без интернета", kind: "local")
+        return names.filter { seen.insert($0).inserted }.prefix(60).map { name in
+            let insert = name.split(separator: "(").first.map(String.init) ?? name
+            let detail = documentation.first { $0.title.hasSuffix(insert) }?.signature ?? "Локально, без интернета"
+            return CompletionItem(displayText: name, insertText: insert, detail: detail, kind: "local")
         }
     }
 
@@ -194,7 +215,7 @@ enum LocalCSharp {
         var classes: [String: LocalClass] = [:]
         for file in files {
             let text = file.text
-            guard let regex = try? NSRegularExpression(pattern: #"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)"#) else { continue }
+            guard let regex = try? NSRegularExpression(pattern: #"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*([A-Za-z_][A-Za-z0-9_]*))?"#) else { continue }
             let range = NSRange(text.startIndex..., in: text)
             for match in regex.matches(in: text, range: range) {
                 guard let nameRange = Range(match.range(at: 1), in: text),
@@ -202,6 +223,9 @@ enum LocalCSharp {
                       let body = balancedBody(in: text, openingBrace: brace) else { continue }
                 let name = String(text[nameRange])
                 var localClass = LocalClass(name: name)
+                if match.numberOfRanges > 2, let baseRange = Range(match.range(at: 2), in: text) {
+                    localClass.baseName = String(text[baseRange])
+                }
                 localClass.fields = parseFields(body)
                 for method in parseMethods(body, className: name) {
                     localClass.methods[method.name] = method
@@ -365,7 +389,7 @@ final class LocalInterpreter {
         return (output, error, error.isEmpty ? 0 : 1)
     }
 
-    private enum Flow { case normal, breakLoop, continueLoop, returned(LocalValue) }
+    private enum Flow { case normal, breakLoop, continueLoop, returned(LocalValue), thrown(String) }
 
     private func execute(body: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
         var parser = StatementParser(text: body)
@@ -390,6 +414,19 @@ final class LocalInterpreter {
         if trimmed.hasPrefix("return") {
             let expr = String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespaces)
             return .returned(expr.isEmpty ? .null : evaluate(expr, env: &env, thisObject: thisObject))
+        }
+        if trimmed.hasPrefix("throw") {
+            let expr = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+            return .thrown(expr.isEmpty ? "Exception" : evaluate(expr, env: &env, thisObject: thisObject).text)
+        }
+        if trimmed.hasPrefix("foreach") {
+            return executeForeach(trimmed, env: &env, thisObject: thisObject)
+        }
+        if trimmed.hasPrefix("switch") {
+            return executeSwitch(trimmed, env: &env, thisObject: thisObject)
+        }
+        if trimmed.hasPrefix("try") {
+            return executeTry(trimmed, env: &env, thisObject: thisObject)
         }
         if trimmed.hasPrefix("if") {
             return executeIf(trimmed, env: &env, thisObject: thisObject)
@@ -426,6 +463,83 @@ final class LocalInterpreter {
         }
         _ = evaluate(trimmed, env: &env, thisObject: thisObject)
         return .normal
+    }
+
+
+    private func executeForeach(_ statement: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
+        guard let header = parenthesized(statement), let block = blockBody(statement) else { return .normal }
+        let parts = header.components(separatedBy: " in ")
+        guard parts.count == 2 else { return .normal }
+        let variable = parts[0].split(separator: " ").last.map(String.init) ?? "item"
+        let collection = evaluate(parts[1], env: &env, thisObject: thisObject)
+        var items: [LocalValue] = []
+        switch collection {
+        case .array(let values): items = values
+        case .dictionary(let values): items = values.keys.sorted().map { .string($0) }
+        case .string(let value): items = value.map { .string(String($0)) }
+        default: break
+        }
+        for item in items {
+            env[variable] = item
+            steps += 1
+            if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
+            let flow = execute(body: block, env: &env, thisObject: thisObject)
+            if case .breakLoop = flow { break }
+            if case .returned = flow { return flow }
+            if case .thrown = flow { return flow }
+        }
+        return .normal
+    }
+
+    private func executeSwitch(_ statement: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
+        guard let header = parenthesized(statement), let block = blockBody(statement) else { return .normal }
+        let value = evaluate(header, env: &env, thisObject: thisObject).text
+        var selected: String?
+        var fallback: String?
+        let pattern = #"(case\s+([^:]+)|default)\s*:"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return .normal }
+        let matches = regex.matches(in: block, range: NSRange(block.startIndex..., in: block))
+        for (index, match) in matches.enumerated() {
+            guard let full = Range(match.range, in: block) else { continue }
+            let end = index + 1 < matches.count ? Range(matches[index + 1].range, in: block)!.lowerBound : block.endIndex
+            let body = String(block[full.upperBound..<end])
+            if match.numberOfRanges > 2, let caseRange = Range(match.range(at: 2), in: block) {
+                var caseEnv = env
+                if evaluate(String(block[caseRange]), env: &caseEnv, thisObject: thisObject).text == value {
+                    selected = body
+                }
+            } else {
+                fallback = body
+            }
+        }
+        guard let body = selected ?? fallback else { return .normal }
+        let flow = execute(body: body, env: &env, thisObject: thisObject)
+        if case .breakLoop = flow { return .normal }
+        return flow
+    }
+
+    private func executeTry(_ statement: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
+        guard let tryBlock = blockBody(statement) else { return .normal }
+        var flow = execute(body: tryBlock, env: &env, thisObject: thisObject)
+        if case .thrown(let message) = flow {
+            if let catchRange = statement.range(of: "catch") {
+                let catchPart = String(statement[catchRange.lowerBound...])
+                if let catchBlock = blockBody(catchPart) {
+                    env["ex"] = .string(message)
+                    env["e"] = .string(message)
+                    flow = execute(body: catchBlock, env: &env, thisObject: thisObject)
+                }
+            } else {
+                error = message
+            }
+        }
+        if let finallyRange = statement.range(of: "finally") {
+            let finallyPart = String(statement[finallyRange.lowerBound...])
+            if let finallyBlock = blockBody(finallyPart) {
+                _ = execute(body: finallyBlock, env: &env, thisObject: thisObject)
+            }
+        }
+        return flow
     }
 
     private func executeIf(_ statement: String, env: inout [String: LocalValue], thisObject: LocalObject?) -> Flow {
@@ -502,6 +616,96 @@ final class LocalInterpreter {
             return .string(arguments.first?.text ?? "")
         }
 
+
+        if name.hasPrefix("String.") || name.hasPrefix("string.") {
+            switch String(name.split(separator: ".").last ?? "") {
+            case "IsNullOrEmpty": return .bool((arguments.first?.text ?? "").isEmpty)
+            case "IsNullOrWhiteSpace": return .bool((arguments.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            case "Join":
+                if arguments.count > 1, case .array(let values) = arguments[1] {
+                    return .string(values.map { $0.text }.joined(separator: arguments[0].text))
+                }
+                return .string(arguments.dropFirst().map { $0.text }.joined(separator: arguments.first?.text ?? ""))
+            case "Concat": return .string(arguments.map { $0.text }.joined())
+            case "Format":
+                var result = arguments.first?.text ?? ""
+                for (index, argument) in arguments.dropFirst().enumerated() {
+                    result = result.replacingOccurrences(of: "{\(index)}", with: argument.text)
+                }
+                return .string(result)
+            default: return .null
+            }
+        }
+        if name.contains(".") {
+            let parts = name.split(separator: ".").map(String.init)
+            if parts.count == 2, let stored = currentEnvValue(parts[0]) {
+                let member = parts[1]
+                switch stored {
+                case .string(let text):
+                    switch member {
+                    case "Contains": return .bool(text.contains(arguments.first?.text ?? ""))
+                    case "StartsWith": return .bool(text.hasPrefix(arguments.first?.text ?? ""))
+                    case "EndsWith": return .bool(text.hasSuffix(arguments.first?.text ?? ""))
+                    case "Replace": return .string(text.replacingOccurrences(of: arguments.first?.text ?? "", with: arguments.dropFirst().first?.text ?? ""))
+                    case "ToUpper": return .string(text.uppercased())
+                    case "ToLower": return .string(text.lowercased())
+                    case "Trim": return .string(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    case "IndexOf": return .int(text.range(of: arguments.first?.text ?? "")?.lowerBound.utf16Offset(in: text) ?? -1)
+                    case "Substring":
+                        let start = max(0, min(text.count, Int(arguments.first?.number ?? 0)))
+                        let length = arguments.count > 1 ? max(0, min(text.count - start, Int(arguments[1].number))) : text.count - start
+                        let startIndex = text.index(text.startIndex, offsetBy: start)
+                        let endIndex = text.index(startIndex, offsetBy: length)
+                        return .string(String(text[startIndex..<endIndex]))
+                    case "Split":
+                        let separator = arguments.first?.text.first ?? " "
+                        return .array(text.split(separator: separator).map { .string(String($0)) })
+                    default: break
+                    }
+                case .array(var values):
+                    switch member {
+                    case "Add":
+                        if let value = arguments.first { values.append(value) }
+                        lastEnvUpdate = (parts[0], .array(values)); return .null
+                    case "Remove":
+                        if let index = values.firstIndex(where: { $0.text == arguments.first?.text }) { values.remove(at: index) }
+                        lastEnvUpdate = (parts[0], .array(values)); return .bool(true)
+                    case "Contains": return .bool(values.contains { $0.text == arguments.first?.text })
+                    case "IndexOf": return .int(values.firstIndex { $0.text == arguments.first?.text } ?? -1)
+                    case "Clear":
+                        lastEnvUpdate = (parts[0], .array([])); return .null
+                    case "Sort":
+                        values.sort { $0.number < $1.number }
+                        lastEnvUpdate = (parts[0], .array(values)); return .null
+                    default: break
+                    }
+                case .dictionary(var values):
+                    switch member {
+                    case "Add":
+                        if arguments.count > 1 { values[arguments[0].text] = arguments[1] }
+                        lastEnvUpdate = (parts[0], .dictionary(values)); return .null
+                    case "Remove":
+                        values.removeValue(forKey: arguments.first?.text ?? "")
+                        lastEnvUpdate = (parts[0], .dictionary(values)); return .bool(true)
+                    case "ContainsKey": return .bool(values[arguments.first?.text ?? ""] != nil)
+                    case "ContainsValue": return .bool(values.values.contains { $0.text == arguments.first?.text })
+                    case "Clear":
+                        lastEnvUpdate = (parts[0], .dictionary([:])); return .null
+                    default: break
+                    }
+                case .object(let object) where object.className == "Random":
+                    switch member {
+                    case "Next":
+                        if arguments.count >= 2 { return .int(Int.random(in: Int(arguments[0].number)..<max(Int(arguments[0].number) + 1, Int(arguments[1].number)))) }
+                        if arguments.count == 1 { return .int(Int.random(in: 0..<max(1, Int(arguments[0].number)))) }
+                        return .int(Int.random(in: 0..<Int.max))
+                    case "NextDouble": return .double(Double.random(in: 0..<1))
+                    default: break
+                    }
+                default: break
+                }
+            }
+        }
         let shortName = name.split(separator: ".").last.map(String.init) ?? name
         var method: LocalMethod?
         var receiver = thisObject
@@ -509,7 +713,13 @@ final class LocalInterpreter {
             let owner = String(name.split(separator: ".").first ?? "")
             if let object = currentEnvValue(owner), case .object(let localObject) = object {
                 receiver = localObject
-                method = classes[localObject.className]?.methods[shortName]
+                var currentType: String? = localObject.className
+                var visited = Set<String>()
+                while method == nil, let type = currentType, !visited.contains(type), let localClass = classes[type] {
+                    visited.insert(type)
+                    method = localClass.methods[shortName]
+                    currentType = localClass.baseName
+                }
             }
         }
         if method == nil { method = methods[shortName] }
@@ -530,18 +740,52 @@ final class LocalInterpreter {
     fileprivate func pushEnv(_ env: [String: LocalValue]) { envStack.append(env) }
     fileprivate func popEnv() { _ = envStack.popLast() }
 
-    fileprivate func makeObject(className: String) -> LocalValue {
+    fileprivate var lastEnvUpdate: (String, LocalValue)?
+    fileprivate func makeObject(className: String, arguments: [LocalValue] = []) -> LocalValue {
+        if className == "Random" { return .object(LocalObject(className: "Random")) }
         let object = LocalObject(className: className)
-        if let localClass = classes[className] {
+        var chain: [LocalClass] = []
+        var current: String? = className
+        var visited = Set<String>()
+        while let name = current, !visited.contains(name), let localClass = classes[name] {
+            visited.insert(name)
+            chain.append(localClass)
+            current = localClass.baseName
+        }
+        for localClass in chain.reversed() {
             for (field, type) in localClass.fields {
                 object.fields[field] = defaultValue(type)
             }
+        }
+        if let constructor = classes[className]?.methods[className] {
+            var localEnv: [String: LocalValue] = [:]
+            for (index, parameter) in constructor.parameters.enumerated() {
+                localEnv[parameter] = index < arguments.count ? arguments[index] : .null
+            }
+            _ = execute(body: constructor.body, env: &localEnv, thisObject: object)
         }
         return .object(object)
     }
 
     private func assign(target: String, value: LocalValue, env: inout [String: LocalValue], thisObject: LocalObject?) {
         let clean = target.trimmingCharacters(in: .whitespaces)
+        if let open = clean.firstIndex(of: "["), clean.hasSuffix("]") {
+            let name = String(clean[..<open]).trimmingCharacters(in: .whitespaces)
+            let keyExpr = String(clean[clean.index(after: open)..<clean.index(before: clean.endIndex)])
+            var keyEnv = env
+            let key = evaluate(keyExpr, env: &keyEnv, thisObject: thisObject)
+            if let stored = env[name] {
+                switch stored {
+                case .array(var values):
+                    let index = Int(key.number)
+                    if values.indices.contains(index) { values[index] = value; env[name] = .array(values) }
+                    return
+                case .dictionary(var values):
+                    values[key.text] = value; env[name] = .dictionary(values); return
+                default: break
+                }
+            }
+        }
         if clean.contains(".") {
             let parts = clean.split(separator: ".").map(String.init)
             if parts.count == 2, let stored = env[parts[0]], case .object(let object) = stored {
@@ -557,6 +801,8 @@ final class LocalInterpreter {
     }
 
     private func defaultValue(_ type: String) -> LocalValue {
+        if type.hasSuffix("[]") || type.hasPrefix("List<") { return .array([]) }
+        if type.hasPrefix("Dictionary<") { return .dictionary([:]) }
         switch type {
         case "double", "float": return .double(0)
         case "bool": return .bool(false)
@@ -566,7 +812,7 @@ final class LocalInterpreter {
     }
 
     private func parseDeclaration(_ statement: String) -> (type: String, name: String, value: String?)? {
-        let pattern = #"^(?:const\s+)?(int|double|float|bool|string|char|var|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*(.+))?$"#
+        let pattern = #"^(?:const\s+)?(int\[\]|double\[\]|string\[\]|bool\[\]|int|double|float|bool|string|char|var|List<[^>]+>|Dictionary<[^>]+>|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*(.+))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]),
               let match = regex.firstMatch(in: statement, range: NSRange(statement.startIndex..., in: statement)),
               let typeRange = Range(match.range(at: 1), in: statement),
@@ -742,7 +988,16 @@ private struct ExpressionParser {
         self.thisObject = thisObject
     }
 
-    mutating func parseExpression() -> LocalValue { parseOr() }
+    mutating func parseExpression() -> LocalValue {
+        let condition = parseOr()
+        if match("?") {
+            let whenTrue = parseExpression()
+            _ = match(":")
+            let whenFalse = parseExpression()
+            return condition.truthy ? whenTrue : whenFalse
+        }
+        return condition
+    }
 
     private mutating func parseOr() -> LocalValue {
         var left = parseAnd()
@@ -855,6 +1110,19 @@ private struct ExpressionParser {
             if position < chars.count { position += 1 }
             return .string(value)
         }
+        if char == "{" {
+            position += 1
+            var values: [LocalValue] = []
+            if !match("}") {
+                while true {
+                    values.append(parseExpression())
+                    if match(",") { continue }
+                    _ = match("}")
+                    break
+                }
+            }
+            return .array(values)
+        }
         if char.isNumber || char == "." {
             return parseNumber()
         }
@@ -865,17 +1133,54 @@ private struct ExpressionParser {
             if name == "null" { return .null }
             if name == "new" {
                 skipSpaces()
-                let className = parseName()
-                if match("(") {
-                    _ = parseArguments()
+                var className = parseName()
+                // Generic type: List<int>, Dictionary<string,int>
+                if position < chars.count && chars[position] == "<" {
+                    var depth = 0
+                    while position < chars.count {
+                        if chars[position] == "<" { depth += 1 }
+                        if chars[position] == ">" { depth -= 1; position += 1; if depth == 0 { break }; continue }
+                        position += 1
+                    }
                 }
-                return interpreter.makeObject(className: className)
+                if className == "List" { 
+                    if match("(") { _ = parseArguments() }
+                    if position < chars.count && chars[position] == "{" { return parsePrimary() }
+                    return .array([])
+                }
+                if className == "Dictionary" {
+                    if match("(") { _ = parseArguments() }
+                    return .dictionary([:])
+                }
+                // Array: new int[3], new int[] {1,2}, new[] {1,2}
+                if position < chars.count && chars[position] == "[" {
+                    position += 1
+                    var size = 0
+                    if position < chars.count && chars[position] != "]" {
+                        size = Int(parseExpression().number)
+                    }
+                    _ = match("]")
+                    if position < chars.count && chars[position] == "{" { return parsePrimary() }
+                    return .array(Array(repeating: LocalValue.int(0), count: max(0, size)))
+                }
+                var arguments: [LocalValue] = []
+                if match("(") {
+                    arguments = parseArguments()
+                }
+                if position < chars.count && chars[position] == "{" {
+                    return parsePrimary()
+                }
+                return interpreter.makeObject(className: className, arguments: arguments)
             }
             if match("(") {
                 interpreter.pushEnv(env)
                 let arguments = parseArguments()
                 let value = interpreter.callFunction(name: name, arguments: arguments, thisObject: thisObject)
                 interpreter.popEnv()
+                if let update = interpreter.lastEnvUpdate {
+                    env[update.0] = update.1
+                    interpreter.lastEnvUpdate = nil
+                }
                 return value
             }
             if name.contains(".") {
@@ -891,9 +1196,49 @@ private struct ExpressionParser {
                     if parts[0] == "Math" && parts[1] == "E" { return .double(2.718281828459045) }
                 }
             }
-            if let value = env[name] { return value }
-            if let thisObject, let value = thisObject.fields[name] { return value }
-            return .null
+            var result: LocalValue = .null
+            if name == "DateTime.Now" || name == "DateTime.Today" || name == "DateTime.UtcNow" {
+                let formatter = DateFormatter()
+                formatter.dateFormat = name == "DateTime.Today" ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss"
+                result = .string(formatter.string(from: Date()))
+            } else if name.contains(".") {
+                let parts = name.split(separator: ".").map(String.init)
+                if parts.count == 2, let stored = env[parts[0]] {
+                    switch stored {
+                    case .array(let values) where parts[1] == "Count" || parts[1] == "Length": result = .int(values.count)
+                    case .dictionary(let values) where parts[1] == "Count": result = .int(values.count)
+                    case .dictionary(let values) where parts[1] == "Keys": result = .array(values.keys.sorted().map { .string($0) })
+                    case .dictionary(let values) where parts[1] == "Values": result = .array(values.keys.sorted().compactMap { values[$0] })
+                    case .string(let text) where parts[1] == "Length": result = .int(text.count)
+                    default: result = env[name] ?? .null
+                    }
+                } else {
+                    result = env[name] ?? .null
+                }
+            } else if let value = env[name] {
+                result = value
+            } else if let thisObject, let value = thisObject.fields[name] {
+                result = value
+            }
+            // Indexer: items[0], map["key"], text[0]
+            while match("[") {
+                let key = parseExpression()
+                _ = match("]")
+                switch result {
+                case .array(let values):
+                    let index = Int(key.number)
+                    result = values.indices.contains(index) ? values[index] : .null
+                case .dictionary(let values):
+                    result = values[key.text] ?? .null
+                case .string(let text):
+                    let index = Int(key.number)
+                    result = text.indices.contains(text.index(text.startIndex, offsetBy: min(index, text.count))) && index < text.count
+                        ? .string(String(text[text.index(text.startIndex, offsetBy: index)])) : .null
+                default:
+                    result = .null
+                }
+            }
+            return result
         }
         position += 1
         return .null
