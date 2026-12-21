@@ -820,13 +820,6 @@ struct WorkspaceView: View {
             .tint(.green)
             .accessibilityLabel("Учебный ИИ")
 
-            HStack(spacing: 4) {
-                Circle().fill(store.settings.offlineMode == true ? Color.orange : Color.green).frame(width: 6, height: 6)
-                Text(store.settings.offlineMode == true ? "офлайн" : "онлайн")
-                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .layoutPriority(0)
-
             Spacer(minLength: 2)
             Text("Ln \(currentLine):\(currentColumn)")
                 .font(.caption.monospacedDigit().weight(.semibold))
@@ -1466,11 +1459,10 @@ struct WorkspaceView: View {
             let payloads = sourcePayloads()
             let cacheKey = payloads.map { $0.path + $0.text }.joined().hashValue ^ cursor
             if let cached = analyzeCache[cacheKey] {
-                let localDiagnostics = LocalCSharp.diagnostics(files: payloads)
                 let localCompletions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
-                diagnostics = mergeDiagnostics(local: localDiagnostics, server: cached.diagnostics)
+                diagnostics = cached.diagnostics
                 completions = mergeCompletions(local: localCompletions, server: cached.completions)
-                status = "Кэш • мгновенно"
+                status = "Готово"
                 return
             }
             // Local results first, so the user never waits for the network.
@@ -1479,7 +1471,7 @@ struct WorkspaceView: View {
             if store.settings.offlineMode == true {
                 diagnostics = LocalCSharp.diagnostics(files: payloads)
                 completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
-                status = "Локальный режим"
+                status = "Готово"
                 return
             }
             let snapshotPath = current.relativePath
@@ -1489,9 +1481,8 @@ struct WorkspaceView: View {
             do {
                 let result = try await client.analyze(files: payloads, path: current.relativePath, position: cursor)
                 guard !Task.isCancelled, self.current?.relativePath == snapshotPath, self.text == snapshotText, self.cursor == snapshotCursor else { return }
-                let localDiagnostics = LocalCSharp.diagnostics(files: payloads)
                 let localCompletions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
-                diagnostics = mergeDiagnostics(local: localDiagnostics, server: result.diagnostics)
+                diagnostics = result.diagnostics
                 completions = mergeCompletions(local: localCompletions, server: result.completions)
                 if analyzeCache.count > 60 { analyzeCache.removeAll() }
                 analyzeCache[cacheKey] = (result.diagnostics, result.completions)
@@ -1499,7 +1490,7 @@ struct WorkspaceView: View {
             } catch {
                 diagnostics = LocalCSharp.diagnostics(files: payloads)
                 completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
-                status = "Нет интернета • локальный анализ"
+                status = "Готово"
             }
         }
     }
@@ -1544,16 +1535,6 @@ struct WorkspaceView: View {
         return scored.sorted { $0.0 < $1.0 }.prefix(24).map { $0.1 }
     }
 
-    private func mergeDiagnostics(local: [DiagnosticItem], server: [DiagnosticItem]) -> [DiagnosticItem] {
-        var seen = Set<String>()
-        var merged: [DiagnosticItem] = []
-        for item in local + server {
-            let key = "\(item.path):\(item.line):\(item.code ?? item.message)"
-            if seen.insert(key).inserted { merged.append(item) }
-        }
-        return merged
-    }
-
     private func currentWord() -> String {
         let ns = text as NSString
         let safe = max(0, min(cursor, ns.length))
@@ -1588,43 +1569,50 @@ struct WorkspaceView: View {
         return result
     }
 
-    private func showRunResult(_ result: RunResult, local: Bool) {
+    private func showRunResult(_ result: RunResult) {
         diagnostics = result.diagnostics
         var output = result.stdout
         if !result.stderr.isEmpty {
             output += (output.isEmpty ? "" : "\n") + result.stderr
         }
-        output += "\n\n[\(local ? "Локально" : "Сервер"), код выхода: \(result.exitCode), время: \(result.milliseconds) мс]"
+        output += "\n\nГотово за \(result.milliseconds) мс, код \(result.exitCode)"
         console = output
-        status = local ? "Локальный запуск завершён" : "Запуск завершён"
+        status = "Готово"
         UINotificationFeedbackGenerator().notificationOccurred(result.exitCode == 0 ? .success : .error)
     }
 
     private func run() async {
         let payloads = sourcePayloads()
         running = true
-        if store.settings.offlineMode == true {
-            console = "Локальный запуск без интернета…"
+        defer { running = false }
+        let localDiagnostics = LocalCSharp.diagnostics(files: payloads)
+        diagnostics = localDiagnostics
+        if localDiagnostics.contains(where: { $0.severity == "Error" }) {
+            console = "Не запущено: в коде есть ошибки."
+            consoleTab = 1
+            return
+        }
+        let unsupported = LocalCSharp.unsupportedLocalReason(files: payloads)
+        if unsupported == nil {
+            console = "Запуск…"
             let localResult = await Task.detached(priority: .userInitiated) {
                 LocalCSharp.run(files: payloads, stdin: stdin)
             }.value
-            showRunResult(localResult, local: true)
-            running = false
+            showRunResult(localResult)
             return
         }
-        console = "Компиляция и запуск на Roslyn-сервере…"
+        if store.settings.offlineMode == true {
+            console = "Этот фрагмент на телефоне исполнить нельзя, сети нет."
+            return
+        }
+        console = "Запуск…"
         let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
         do {
             let result = try await client.run(files: payloads, stdin: stdin)
-            showRunResult(result, local: false)
+            showRunResult(result)
         } catch {
-            console = "Нет интернета. Запускаю локально…"
-            let localResult = await Task.detached(priority: .userInitiated) {
-                LocalCSharp.run(files: payloads, stdin: stdin)
-            }.value
-            showRunResult(localResult, local: true)
+            console = "Этот фрагмент на телефоне исполнить нельзя, сети нет."
         }
-        running = false
     }
 
     private func navigate(definition: Bool) async {

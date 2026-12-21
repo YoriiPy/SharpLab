@@ -17,6 +17,8 @@ enum BytecodeInstruction: Equatable {
     case and, or
     case jump(Int)
     case jumpIfFalse(Int)
+    case jumpIfTrueKeep(Int)
+    case jumpIfFalseKeep(Int)
 }
 
 struct BytecodeProgram {
@@ -56,7 +58,12 @@ enum BytecodeCompiler {
             guard var left = parseAnd() else { return nil }
             while match("||") {
                 guard let right = parseAnd() else { return nil }
-                left += right + [.or]
+                // Short-circuit: a true left side stays on the stack and
+                // jumps over the right side without evaluating it.
+                let jumpIndex = left.count
+                left.append(.jumpIfTrueKeep(0))
+                left += right
+                left[jumpIndex] = .jumpIfTrueKeep(left.count)
             }
             return left
         }
@@ -64,7 +71,10 @@ enum BytecodeCompiler {
             guard var left = parseComparison() else { return nil }
             while match("&&") {
                 guard let right = parseComparison() else { return nil }
-                left += right + [.and]
+                let jumpIndex = left.count
+                left.append(.jumpIfFalseKeep(0))
+                left += right
+                left[jumpIndex] = .jumpIfFalseKeep(left.count)
             }
             return left
         }
@@ -179,6 +189,12 @@ enum BytecodeVM {
             case .jumpIfFalse(let target):
                 guard let value = stack.popLast() else { return nil }
                 if value == 0 { pc = target }
+            case .jumpIfTrueKeep(let target):
+                guard let value = stack.last else { return nil }
+                if value != 0 { pc = target } else { stack.removeLast() }
+            case .jumpIfFalseKeep(let target):
+                guard let value = stack.last else { return nil }
+                if value == 0 { pc = target } else { stack.removeLast() }
             case .storeVar(let name):
                 guard let value = stack.last else { return nil }
                 variables[name] = value

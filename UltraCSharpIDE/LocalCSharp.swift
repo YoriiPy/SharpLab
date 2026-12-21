@@ -582,8 +582,33 @@ enum LocalCSharp {
         return "\(methodName)(…)  •  параметр \(commas + 1)"
     }
 
+    static func unsupportedLocalReason(files: [SourcePayload]) -> String? {
+        let checks: [(String, String)] = [
+            (#"(?m)^\s*#\s*(if|elif|else|endif)\b"#, "#if меняет смысл файла"),
+            (#"\byield\s+(return|break)\b"#, "yield"),
+            (#"\bunsafe\b|\bstackalloc\b"#, "unsafe и указатели"),
+            (#"\block\s*\("#, "lock и потоки"),
+            (#"\bTask\.Run\b|\bnew\s+Thread\b"#, "потоки"),
+            (#"\bFile\.|\bDirectory\.|\bHttpClient\b|\bProcess\.Start\b"#, "файлы, сеть или процессы"),
+            (#"\bdynamic\b|\bReflection\b|\bAssembly\.Load\b"#, "dynamic и рефлексия"),
+            (#"\bSpan<|\bMemory<"# , "Span и Memory")
+        ]
+        for file in files {
+            let stripped = stripStringsAndComments(file.text)
+            for (pattern, name) in checks {
+                if stripped.range(of: pattern, options: .regularExpression) != nil {
+                    return name
+                }
+            }
+        }
+        return nil
+    }
+
     static func diagnostics(files: [SourcePayload]) -> [DiagnosticItem] {
         var result: [DiagnosticItem] = []
+        if let reason = unsupportedLocalReason(files: files), let first = files.first {
+            result.append(DiagnosticItem(path: first.path, line: 1, column: 1, severity: "Info", message: "Этот фрагмент на телефоне исполнить нельзя: \(reason).", code: "LOCAL011"))
+        }
         for file in files {
             let stripped = stripStringsAndComments(file.text)
             for pair in [("(", ")"), ("{", "}"), ("[", "]")] {
@@ -900,6 +925,10 @@ enum LocalCSharp {
         let fixed = quickFix(text: "using System;\nclass P\n{\n    static void Main()\n    {\n        int x = 1;\n        if (x.ToString().Contains(\"1\"))\n        {\n            Console.WriteLine(x)\n        }\n    }\n}")
         results.append(("QuickFix не ставит ; после if", fixed.contains("if (x.ToString().Contains(\"1\"))\n") && !fixed.contains("Contains(\"1\"));") && fixed.contains("Console.WriteLine(x);"), fixed))
         results.append(("Rename не трогает строки", renamed.contains("class Hero") && renamed.contains("new Hero()") && renamed.contains("\"Player\"") && renamed.contains("// Player"), renamed))
+        let shortCircuit = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){int x=0; Console.WriteLine(x != 0 && 10 / x > 1); Console.WriteLine(x == 0 || 10 / x > 1);}}")], stdin: "")
+        results.append(("VM короткое замыкание", shortCircuit.stdout == "False\nTrue\n" && shortCircuit.exitCode == 0, shortCircuit.stdout))
+        let unsupported = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){#if DEBUG\nConsole.WriteLine(1);\n#endif\n}}")], stdin: "")
+        results.append(("Неподдерживаемое не запускается локально", unsupported.exitCode != 0 && unsupported.stdout.isEmpty && unsupported.diagnostics.contains { $0.code == "LOCAL011" }, unsupported.stderr))
         return results
     }
 
@@ -909,6 +938,9 @@ enum LocalCSharp {
         if !blocking.isEmpty {
             let message = blocking.map { "\($0.path):\($0.line) — \($0.message)" }.joined(separator: "\n")
             return RunResult(stdout: "", stderr: "Локальная компиляция остановлена, исправь ошибки:\n" + message, exitCode: 1, milliseconds: 0, diagnostics: localDiagnostics)
+        }
+        if let reason = unsupportedLocalReason(files: files) {
+            return RunResult(stdout: "", stderr: "Не запущено: этот фрагмент на телефоне исполнить нельзя (\(reason)).", exitCode: 1, milliseconds: 0, diagnostics: localDiagnostics)
         }
         let started = Date()
         let interpreter = LocalInterpreter(files: files, stdin: stdin)

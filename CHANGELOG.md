@@ -1,5 +1,13 @@
 # SharpLab changelog
 
+## 7.6.0
+- Run is local-first with one Пуск and no execution-mode wording or online indicator in the editor; unsupported local constructs route automatically or fail honestly offline.
+- Bytecode VM && and || now short-circuit with jump instructions.
+- LOCAL011 marks constructs outside the local subset; tutor explains it without ready code.
+- Server diagnostics replace local diagnostics for the same snapshot instead of merging.
+- CI cancels superseded builds so the newest IPA publishes first.
+- Two new self-tests (51 total).
+
 ## 7.5.0
 - Numeric trap sweep: all Double->Int conversions clamp (Substring/Pad/Insert/RemoveAt/Random/casts/indexers/array size), negative string index and huge Pad width no longer crash or allocate unbounded.
 
