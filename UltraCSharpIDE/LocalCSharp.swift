@@ -271,6 +271,16 @@ enum LocalCSharp {
             MemberInfo("NewGuid", "method", "Guid NewGuid()", "Новый уникальный идентификатор"),
             MemberInfo("Empty", "field", "Guid Empty", "Пустой Guid")
         ],
+        "System": [
+            MemberInfo("Console", "class", "class Console", "Консоль: WriteLine, ReadLine"),
+            MemberInfo("Math", "class", "class Math", "Математика: Max, Pow, Sqrt"),
+            MemberInfo("Convert", "class", "class Convert", "Преобразования типов"),
+            MemberInfo("String", "class", "class String", "Работа со строками"),
+            MemberInfo("DateTime", "class", "class DateTime", "Дата и время"),
+            MemberInfo("Random", "class", "class Random", "Случайные числа"),
+            MemberInfo("Exception", "class", "class Exception", "Базовое исключение"),
+            MemberInfo("Collections", "namespace", "namespace System.Collections", "Коллекции: List, Dictionary")
+        ],
         "Array": [
             MemberInfo("Length", "property", "int Length { get; }", "Количество элементов массива"),
             MemberInfo("Sort", "method", "void Sort(Array array)", "Сортирует массив"),

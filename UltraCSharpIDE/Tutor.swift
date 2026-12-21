@@ -87,6 +87,21 @@ enum TutorAI {
         TutorKnowledge(term: "делегат и событие", signature: "event Action OnDeath;", explanation: "Способ сообщить другим частям кода: «что-то случилось», не зная, кто слушает.", example: "OnDeath?.Invoke();", mistake: "Вызывать событие без проверки на null.", question: "Кто должен узнать о смерти игрока в твоей игре?")
     ]
 
+    static let quiz: [(question: String, answer: String, why: String)] = [
+        ("Что выведет Console.WriteLine(5 / 2);", "2", "Оба числа int, деление целочисленное. Для 2.5 нужен double: 5.0 / 2."),
+        ("Чем == отличается от = ?", "== сравнивает, = присваивает", "В условии if почти всегда нужен ==."),
+        ("Сколько элементов у List после трёх Add и одного Remove?", "2", "Count меняется при каждом Add и Remove."),
+        ("Какой индекс у последнего элемента массива длиной 5?", "4", "Индексы идут от 0 до Length - 1."),
+        ("Что делает break внутри while?", "Сразу выходит из цикла", "continue только пропускает остаток текущего круга."),
+        ("Почему class Player() — ошибка?", "После имени класса скобки запрещены", "Скобки нужны методам и конструкторам, класс открывается {."),
+        ("Что вернёт random.Next(1, 7)?", "Целое от 1 до 6", "Верхняя граница Next не включается."),
+        ("Чем foreach удобнее for по списку?", "Не нужен индекс", "Меньше шансов выйти за границу коллекции."),
+        ("Что случится при int.Parse(\"abc\")?", "Исключение FormatException", "TryParse вместо падения вернёт false."),
+        ("Зачем нужен $ перед строкой $\"HP: {health}\"?", "Включает интерполяцию", "Без $ фигурные скобки напечатаются буквально."),
+        ("Что означает static у Main?", "Метод принадлежит классу, а не объекту", "Программа стартует без создания объекта Program."),
+        ("Враг близко и видит игрока. Какое условие для Attack?", "distance <= 2 && visible", "&& требует оба условия одновременно.")
+    ]
+
     static let patterns: [(name: String, idea: String, question: String)] = [
         ("Состояние + switch", "enum состояния врага и switch по нему: Patrol, Chase, Search, Attack. Один источник правды вместо флагов.", "Какое состояние сейчас у врага и кто имеет право его менять?"),
         ("Интерфейс взаимодействия", "IInteractable для двери, ключа и шкафа: одна клавиша E, разные действия.", "Что общего у всех объектов, с которыми игрок взаимодействует?"),
@@ -309,6 +324,8 @@ struct TutorView: View {
     @State private var search = ""
     @State private var showHint2 = false
     @State private var done = TutorHistory.doneTasks()
+    @State private var quizIndex = 0
+    @State private var quizRevealed = false
 
     private var report: TutorReport {
         TutorAI.analyze(files: files, currentText: currentText, diagnostics: diagnostics)
@@ -382,6 +399,7 @@ struct TutorView: View {
                     Text("Выполнено мини-задач: \(done.count) из \(TutorAI.tasks.count)")
                         .font(.subheadline.weight(.semibold))
                 }
+                quizSection
                 patternsSection
                 dictionarySection
             }
@@ -393,6 +411,27 @@ struct TutorView: View {
             }
         }
     }
+    private var quizSection: some View {
+        Section("Проверка себя") {
+            let item = TutorAI.quiz[quizIndex % TutorAI.quiz.count]
+            Text(item.question).font(.headline)
+            if quizRevealed {
+                Text("Ответ: \(item.answer)").font(.subheadline.weight(.bold)).foregroundStyle(.green)
+                Text(item.why).font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("Сначала ответь сам вслух, потом открывай.").font(.footnote).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button(quizRevealed ? "Скрыть ответ" : "Показать ответ") { quizRevealed.toggle() }
+                Spacer()
+                Button("Следующий вопрос") {
+                    quizIndex += 1
+                    quizRevealed = false
+                }
+            }
+        }
+    }
+
     private var patternsSection: some View {
             Section("Паттерны для твоей игры") {
                 ForEach(TutorAI.patterns, id: \.name) { pattern in

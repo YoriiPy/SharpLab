@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.5.1
+- Tutor quiz with reveal-after-thinking answers, System. namespace IntelliSense.
+
 ## 3.5.0
 - Find next in file with wrap-around selection, chained member IntelliSense after LINQ/string methods, tutor daily plan.
 
