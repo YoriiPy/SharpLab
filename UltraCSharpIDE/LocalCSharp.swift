@@ -315,6 +315,7 @@ enum LocalCSharp {
             ("bool.Parse", "using System; class P{static void Main(){Console.WriteLine(bool.Parse(\"True\"));}}", "True"),
             ("Байткод VM", "using System; class P{static void Main(){int x=6; Console.WriteLine((x+4)*3-5);}}", "25"),
             ("VM сравнение", "using System; class P{static void Main(){int x=5; Console.WriteLine(x>3 && x<10);}}", "True"),
+            ("VM логика", "using System; class P{static void Main(){bool a=true; bool b=false; Console.WriteLine(a && !b);}}", "True"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
