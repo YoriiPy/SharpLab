@@ -55,12 +55,19 @@ struct BackendClient {
     }
 
     func health() async throws -> Bool {
+        try await healthInfo().ok
+    }
+
+    func healthInfo() async throws -> HealthResult {
         guard let url = URL(string: baseURL)?.appendingPathComponent("health") else { throw BackendError.badURL }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
         addToken(&request)
-        let (_, response) = try await URLSession.shared.data(for: request)
-        return (response as? HTTPURLResponse)?.statusCode == 200
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw BackendError.server("Сервер ответил ошибкой")
+        }
+        return try JSONDecoder().decode(HealthResult.self, from: data)
     }
 
     private func post<T: Decodable, B: Encodable>(_ path: String, body: B, timeout: TimeInterval = 12) async throws -> T {

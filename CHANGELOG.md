@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 4.0.0
+- Backend health version synced to 4.0.0; settings show server version and capability count from /health.
+
 ## 3.9.0
 - Editor commands: move line up/down, indent/outdent line, select line in quick actions menu.
 

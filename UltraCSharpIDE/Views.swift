@@ -163,8 +163,8 @@ struct SettingsView: View {
                     Button("Проверить соединение") {
                         Task {
                             do {
-                                let ok = try await BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken).health()
-                                status = ok ? "Сервер работает" : "Сервер ответил ошибкой"
+                                let info = try await BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken).healthInfo()
+                                status = info.ok ? "Сервер работает: \(info.service) \(info.version), возможностей: \(info.features.count)" : "Сервер ответил ошибкой"
                             } catch {
                                 status = "Нет соединения: \(error.localizedDescription)"
                             }

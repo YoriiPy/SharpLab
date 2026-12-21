@@ -102,3 +102,10 @@ struct RenameRequest: Encodable {
     let position: Int
     let newName: String
 }
+
+struct HealthResult: Decodable {
+    let ok: Bool
+    let service: String
+    let version: String
+    let features: [String]
+}
