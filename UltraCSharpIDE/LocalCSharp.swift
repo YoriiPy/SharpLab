@@ -139,8 +139,15 @@ enum LocalCSharp {
             names += ["Console.WriteLine", "Console.ReadLine", "if ()", "while ()", "for ()", "foreach ()", "class", "static void Main"]
         }
 
+        let currentWord = prefix.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.last.map(String.init) ?? ""
         var seen = Set<String>()
-        return names.filter { seen.insert($0).inserted }.prefix(60).map { name in
+        let ranked = names.sorted { left, right in
+            let leftScore = currentWord.isEmpty ? 0 : (left.lowercased().hasPrefix(currentWord.lowercased()) ? 0 : 1)
+            let rightScore = currentWord.isEmpty ? 0 : (right.lowercased().hasPrefix(currentWord.lowercased()) ? 0 : 1)
+            if leftScore != rightScore { return leftScore < rightScore }
+            return left.count < right.count
+        }
+        return ranked.filter { seen.insert($0).inserted }.prefix(60).map { name in
             let insert = name.split(separator: "(").first.map(String.init) ?? name
             let detail = documentation.first { $0.title.hasSuffix(insert) }?.signature ?? "Локально, без интернета"
             return CompletionItem(displayText: name, insertText: insert, detail: detail, kind: "local")

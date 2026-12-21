@@ -229,10 +229,12 @@ struct WorkspaceView: View {
     @State private var showingSymbolRename = false
     @State private var quickInfo = ""
     @State private var showingQuickInfo = false
+    @State private var showOutline = false
 
     var body: some View {
         VStack(spacing: 0) {
             tabBar
+            breadcrumbBar
             if !completions.isEmpty && store.settings.completionEnabled {
                 completionBar
             }
@@ -247,6 +249,7 @@ struct WorkspaceView: View {
                     onTextChanged: scheduleAnalysis
                 )
                 lineNumbers
+                minimap
             }
             bottomBar
         }
@@ -264,6 +267,7 @@ struct WorkspaceView: View {
         .sheet(isPresented: $showFiles) { fileSheet }
         .sheet(isPresented: $showConsole) { consoleSheet }
         .sheet(isPresented: $showSearch) { searchSheet }
+        .sheet(isPresented: $showOutline) { outlineSheet }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
                 urls.forEach { store.importFile(from: $0, into: project) }
@@ -404,12 +408,18 @@ struct WorkspaceView: View {
                     Circle().fill(store.settings.offlineMode == true ? Color.orange : Color.green).frame(width: 7, height: 7)
                     Text(status).font(.caption2).lineLimit(1)
                 }
-                Text("Ошибок: \(diagnostics.filter { $0.severity == "Error" }.count) • Предупреждений: \(diagnostics.filter { $0.severity != "Error" }.count)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                Button { showConsole = true } label: {
+                    Text("✕ \(diagnostics.filter { $0.severity == "Error" }.count)  ⚠ \(diagnostics.filter { $0.severity != "Error" }.count)")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(diagnostics.contains { $0.severity == "Error" } ? .red : .secondary)
+                }
+                .buttonStyle(.plain)
             }
             Spacer()
-            Text("Ln \(currentLine)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("Ln \(currentLine), Col \(currentColumn)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(store.settings.offlineMode == true ? "C# • UTF-8 • офлайн" : "C# • UTF-8 • онлайн").font(.caption2).foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -420,6 +430,97 @@ struct WorkspaceView: View {
         let ns = text as NSString
         let safe = max(0, min(cursor, ns.length))
         return ns.substring(to: safe).components(separatedBy: "\n").count
+    }
+
+    private var currentColumn: Int {
+        let ns = text as NSString
+        let safe = max(0, min(cursor, ns.length))
+        let before = ns.substring(to: safe)
+        return (before.components(separatedBy: "\n").last as NSString?)?.length ?? 0
+    }
+
+    private var outlineSymbols: [(name: String, line: Int, icon: String)] {
+        var result: [(String, Int, String)] = []
+        for (index, line) in text.components(separatedBy: "\n").enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            for (keyword, icon) in [("class ", "c.square"), ("interface ", "i.square"), ("enum ", "e.square"), ("struct ", "s.square"), ("namespace ", "n.square")] {
+                if trimmed.contains(keyword), let name = trimmed.components(separatedBy: keyword).last?.split(separator: " ").first {
+                    result.append((String(name).trimmingCharacters(in: CharacterSet(charactersIn: "{:")), index + 1, icon))
+                }
+            }
+            if trimmed.contains("("), trimmed.contains(")"), !trimmed.hasPrefix("if"), !trimmed.hasPrefix("while"), !trimmed.hasPrefix("for"),
+               let name = trimmed.components(separatedBy: "(").first?.split(separator: " ").last,
+               name.first?.isUppercase == true {
+                result.append((String(name) + "()", index + 1, "f.square"))
+            }
+        }
+        return result
+    }
+
+    private var breadcrumbBar: some View {
+        Button { showOutline = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "folder.fill").foregroundStyle(.green)
+                Text(project.name).lineLimit(1)
+                Image(systemName: "chevron.right").font(.caption2)
+                Text(current?.relativePath ?? "—").lineLimit(1)
+                if let symbol = outlineSymbols.last(where: { $0.line <= currentLine }) {
+                    Image(systemName: "chevron.right").font(.caption2)
+                    Text(symbol.name).lineLimit(1).foregroundStyle(.green)
+                }
+                Spacer()
+                Image(systemName: "list.bullet.indent")
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+        }
+        .buttonStyle(.plain)
+        .background(Color.secondary.opacity(0.08))
+    }
+
+    private var minimap: some View {
+        let lines = text.components(separatedBy: "\n")
+        let total = max(1, lines.count)
+        return GeometryReader { geo in
+            ZStack(alignment: .topTrailing) {
+                VStack(alignment: .trailing, spacing: 1) {
+                    ForEach(Array(lines.prefix(220).enumerated()), id: \.offset) { _, line in
+                        RoundedRectangle(cornerRadius: 1)
+                            .fill(Color.secondary.opacity(line.trimmingCharacters(in: .whitespaces).isEmpty ? 0.05 : 0.35))
+                            .frame(width: max(3, min(26, CGFloat(line.count) * 0.7)), height: 2)
+                    }
+                }
+                .padding(.top, 10)
+                .padding(.trailing, 3)
+                RoundedRectangle(cornerRadius: 3)
+                    .stroke(Color.green.opacity(0.8), lineWidth: 1.5)
+                    .frame(width: 30, height: max(24, geo.size.height * 0.18))
+                    .offset(y: geo.size.height * 0.82 * CGFloat(max(0, currentLine - 1)) / CGFloat(total))
+                    .padding(.trailing, 1)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var outlineSheet: some View {
+        NavigationStack {
+            List(outlineSymbols, id: \.line) { symbol in
+                Button {
+                    showOutline = false
+                    command = .goToLine(symbol.line)
+                } label: {
+                    HStack {
+                        Image(systemName: symbol.icon).foregroundStyle(.green)
+                        Text(symbol.name)
+                        Spacer()
+                        Text("строка \(symbol.line)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Структура файла")
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var fileSheet: some View {

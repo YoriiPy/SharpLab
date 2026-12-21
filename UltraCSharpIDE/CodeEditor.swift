@@ -227,7 +227,9 @@ struct CodeEditor: UIViewRepresentable {
 
         func highlight(_ view: UITextView) {
             let selected = view.selectedRange
-            let base = parent.dark ? UIColor.white : UIColor.black
+            let dark = parent.dark
+            func c(_ r: Double, _ g: Double, _ b: Double) -> UIColor { UIColor(red: r, green: g, blue: b, alpha: 1) }
+            let base = dark ? c(0.85, 0.87, 0.92) : c(0.12, 0.13, 0.18)
             let attributed = NSMutableAttributedString(
                 string: view.text,
                 attributes: [
@@ -235,23 +237,56 @@ struct CodeEditor: UIViewRepresentable {
                     .foregroundColor: base
                 ]
             )
-            let rules: [(String, UIColor)] = [
-                (#"\b(using|namespace|class|struct|interface|enum|static|void|public|private|protected|internal|return|if|else|for|foreach|while|new|var|async|await|try|catch|throw|switch|case|break|continue|true|false|null|this|base)\b"#, .systemPurple),
-                (#"\b(int|string|bool|double|float|long|char|byte|decimal|object|dynamic)\b"#, .systemTeal),
-                (#"\"([^\"\\]|\\.)*\""#, .systemOrange),
-                (#"//.*$"#, .systemGray),
-                (#"\b\d+(\.\d+)?\b"#, .systemYellow)
-            ]
             let ns = view.text as NSString
-            if ns.length > 120_000 {
+            if ns.length > 200_000 {
                 view.attributedText = attributed
                 view.selectedRange = selected
                 return
             }
-            for (pattern, color) in rules {
+            // Token layers, broad first, specific later. Strings/comments last.
+            let layers: [(String, UIColor, Bool)] = [
+                // punctuation
+                (#"[\{\}\(\)\[\];,\.]"#, dark ? c(0.55,0.58,0.66) : c(0.42,0.45,0.52), false),
+                // operators
+                (#"\+\+|--|=>|==|!=|<=|>=|&&|\|\||\?\?|[+\-*/%=<>!&|?:]"#, dark ? c(0.45,0.85,0.95) : c(0.0,0.45,0.65), false),
+                // local variables / parameters (camelCase identifiers)
+                (#"\b[a-z_][A-Za-z0-9_]*\b"#, dark ? c(0.78,0.85,1.0) : c(0.10,0.25,0.65), false),
+                // properties / fields after dot
+                (#"(?<=\.)[A-Z][A-Za-z0-9_]*"#, dark ? c(0.55,0.95,0.75) : c(0.0,0.55,0.35), false),
+                // types / classes / interfaces (PascalCase)
+                (#"\b[A-Z][A-Za-z0-9_]*\b"#, dark ? c(0.35,0.90,0.80) : c(0.0,0.50,0.50), true),
+                // method calls and declarations
+                (#"\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\()"#, dark ? c(1.0,0.85,0.45) : c(0.65,0.42,0.0), true),
+                // builtin types
+                (#"\b(int|string|bool|double|float|long|short|byte|char|decimal|object|dynamic|uint|ulong|void|var)\b"#, dark ? c(0.30,0.80,1.0) : c(0.0,0.35,0.85), true),
+                // keywords
+                (#"\b(using|namespace|class|struct|interface|enum|record|static|public|private|protected|internal|sealed|abstract|virtual|override|readonly|const|return|if|else|for|foreach|while|do|new|async|await|try|catch|finally|throw|switch|case|default|break|continue|true|false|null|this|base|in|is|as|out|ref|params|get|set|init|event|delegate|operator|implicit|explicit|unchecked|checked|unsafe|lock|yield|when|where)\b"#, dark ? c(0.78,0.55,1.0) : c(0.50,0.10,0.85), true),
+                // namespace / using names
+                (#"(?<=using )[A-Za-z0-9_.]+"#, dark ? c(0.45,0.90,0.85) : c(0.0,0.55,0.50), false),
+                (#"(?<=namespace )[A-Za-z0-9_.]+"#, dark ? c(0.45,0.90,0.85) : c(0.0,0.55,0.50), true),
+                // attributes
+                (#"\[[A-Z][A-Za-z0-9_]*(\([^\]]*\))?\]"#, dark ? c(1.0,0.65,0.85) : c(0.80,0.15,0.45), false),
+                // numbers
+                (#"\b\d[\d_]*(\.\d+)?([eE][+-]?\d+)?[fFdDmMuUlL]*\b|\b0[xX][0-9a-fA-F_]+\b"#, dark ? c(1.0,0.70,0.40) : c(0.85,0.40,0.0), false),
+                // char literals
+                (#"'(\\.|[^'\\])'"#, dark ? c(1.0,0.60,0.50) : c(0.85,0.25,0.10), false),
+                // strings (incl. interpolated/verbatim prefixes)
+                (#"[$@]*\"([^\"\\]|\\.)*\""#, dark ? c(0.65,0.95,0.55) : c(0.10,0.55,0.10), false),
+                // interpolation holes inside strings
+                (#"\{[^{}]+\}"#, dark ? c(1.0,0.85,0.45) : c(0.65,0.42,0.0), true),
+                // preprocessor
+                (#"^\s*#(if|else|endif|region|endregion|define|undef|pragma|nullable).*$"#, dark ? c(0.60,0.60,0.70) : c(0.45,0.45,0.55), false),
+                // comments last so nothing inside is recolored
+                (#"//.*$"#, dark ? c(0.45,0.55,0.45) : c(0.35,0.50,0.35), false),
+                (#"/\*[\s\S]*?\*/"#, dark ? c(0.45,0.55,0.45) : c(0.35,0.50,0.35), false)
+            ]
+            for (pattern, color, bold) in layers {
                 guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else { continue }
                 for match in regex.matches(in: view.text, range: NSRange(location: 0, length: ns.length)) {
                     attributed.addAttribute(.foregroundColor, value: color, range: match.range)
+                    if bold {
+                        attributed.addAttribute(.font, value: UIFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .semibold), range: match.range)
+                    }
                 }
             }
             view.attributedText = attributed
