@@ -169,6 +169,14 @@ enum LocalCSharp {
             MemberInfo("Second", "property", "int Second { get; }", "Секунды"),
             MemberInfo("AddDays", "method", "DateTime AddDays(double days)", "Дата через N дней")
         ],
+        "Environment": [
+            MemberInfo("NewLine", "property", "string NewLine { get; }", "Перевод строки"),
+            MemberInfo("MachineName", "property", "string MachineName { get; }", "Имя устройства"),
+            MemberInfo("UserName", "property", "string UserName { get; }", "Имя пользователя"),
+            MemberInfo("OSVersion", "property", "string OSVersion { get; }", "Версия системы"),
+            MemberInfo("ProcessorCount", "property", "int ProcessorCount { get; }", "Число ядер процессора"),
+            MemberInfo("CurrentDirectory", "property", "string CurrentDirectory { get; }", "Текущая папка")
+        ],
         "Random": [
             MemberInfo("Next", "method", "int Next(int min, int max)", "Случайное целое от min до max, не включая max"),
             MemberInfo("NextDouble", "method", "double NextDouble()", "Случайное double от 0 до 1"),
@@ -825,6 +833,7 @@ enum LocalCSharp {
         let semicolonIf = "using System;\nclass P {\n    static void Main() {\n        int health = 0;\n        if (health <= 0);\n        {\n            Console.WriteLine(\"конец\");\n        }\n        int x = 10 / 0;\n        Console.WriteLine(x);\n    }\n}"
         let semicolonDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: semicolonIf)])
         let semicolonCodes = Set(semicolonDiagnostics.compactMap { $0.code })
+        results.append(("Environment локально", run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){Console.WriteLine(Environment.MachineName + Environment.NewLine + (Environment.ProcessorCount > 0));}}")], stdin: "").stdout.contains("iPhone"), "MachineName/NewLine/ProcessorCount"))
         results.append(("Диагностики LOCAL009-010", semicolonCodes.contains("LOCAL009") && semicolonCodes.contains("LOCAL010"), semicolonCodes.sorted().joined(separator: ", ")))
         results.append(("Комментарий не ошибка", !commentDiagnostics.contains { $0.severity == "Error" }, "\(commentDiagnostics.count) диагностик"))
         return results
@@ -2405,6 +2414,16 @@ private struct ExpressionParser {
             var result: LocalValue = .null
             if name == "Environment.NewLine" {
                 result = .string("\n")
+            } else if name == "Environment.MachineName" {
+                result = .string("iPhone")
+            } else if name == "Environment.UserName" {
+                result = .string("SharpLab")
+            } else if name == "Environment.OSVersion" {
+                result = .string("iOS")
+            } else if name == "Environment.ProcessorCount" {
+                result = .int(ProcessInfo.processInfo.processorCount)
+            } else if name == "Environment.CurrentDirectory" {
+                result = .string("/SharpLab")
             } else if name == "DateTime.Now" || name == "DateTime.Today" || name == "DateTime.UtcNow" {
                 let formatter = DateFormatter()
                 formatter.dateFormat = name == "DateTime.Today" ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss"

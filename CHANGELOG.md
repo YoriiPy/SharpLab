@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 4.2.0
+- Local Environment members: MachineName, UserName, OSVersion, ProcessorCount, CurrentDirectory, IntelliSense and self-test.
+
 ## 4.1.0
 - Diagnostics LOCAL009 semicolon after condition and LOCAL010 division by literal zero (blocks local run), tutor explanations, self-test.
 
