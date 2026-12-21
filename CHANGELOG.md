@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.5.0
+- Tutor quiz self-check: Знал/Не знал buttons, persistent stats, next question picked by weakest area. Backend health version synced to 6.5.0.
+
 ## 6.4.0
 - Local constants: int/long/double MaxValue/MinValue, double.NaN/Infinity, string.Empty execute locally and appear in IntelliSense. Removed duplicate Environment member table that shadowed the full one. Two new self-tests (45 total).
 

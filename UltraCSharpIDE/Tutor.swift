@@ -338,6 +338,7 @@ enum TutorHistory {
     private static let countsKey = "sharplab-tutor-error-counts"
     private static let doneKey = "sharplab-tutor-done-tasks"
     private static let lastSignatureKey = "sharplab-tutor-last-signature"
+    private static let quizKey = "sharplab-tutor-quiz"
 
     static func record(diagnostics: [DiagnosticItem]) {
         let signature = diagnostics.map { "\($0.code ?? ""):\($0.line)" }.joined(separator: ",")
@@ -363,6 +364,33 @@ enum TutorHistory {
         var done = doneTasks()
         if done.contains(id) { done.remove(id) } else { done.insert(id) }
         UserDefaults.standard.set(Array(done), forKey: doneKey)
+    }
+
+    static func quizStats() -> [String: [Int]] {
+        UserDefaults.standard.dictionary(forKey: quizKey) as? [String: [Int]] ?? [:]
+    }
+
+    static func recordQuiz(index: Int, known: Bool) {
+        var stats = quizStats()
+        var pair = stats["\(index)"] ?? [0, 0]
+        pair[known ? 0 : 1] += 1
+        stats["\(index)"] = pair
+        UserDefaults.standard.set(stats, forKey: quizKey)
+    }
+
+    static func weakestQuizIndex(excluding current: Int, total: Int) -> Int {
+        let stats = quizStats()
+        var best = (current + 1) % max(1, total)
+        var bestScore = Int.min
+        for index in 0..<total where index != current {
+            let pair = stats["\(index)"] ?? [0, 0]
+            let score = pair[1] * 2 - pair[0]
+            if score > bestScore {
+                bestScore = score
+                best = index
+            }
+        }
+        return best
     }
 
     static func errorName(_ code: String) -> String {
@@ -487,11 +515,35 @@ struct TutorView: View {
             } else {
                 Text("Сначала ответь сам вслух, потом открывай.").font(.footnote).foregroundStyle(.secondary)
             }
+            if quizRevealed {
+                HStack {
+                    Button("Знал ✓") {
+                        TutorHistory.recordQuiz(index: quizIndex % TutorAI.quiz.count, known: true)
+                        quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
+                        quizRevealed = false
+                    }
+                    .foregroundStyle(.green)
+                    Spacer()
+                    Button("Не знал ✗") {
+                        TutorHistory.recordQuiz(index: quizIndex % TutorAI.quiz.count, known: false)
+                        quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
+                        quizRevealed = false
+                    }
+                    .foregroundStyle(.orange)
+                }
+                let stats = TutorHistory.quizStats()
+                let known = stats.values.reduce(0) { $0 + ($1.first ?? 0) }
+                let unknown = stats.values.reduce(0) { $0 + ($1.dropFirst().first ?? 0) }
+                if known + unknown > 0 {
+                    Text("По квизу: знал \(known), не знал \(unknown). Следующий вопрос подбирается по слабому месту.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             HStack {
                 Button(quizRevealed ? "Скрыть ответ" : "Показать ответ") { quizRevealed.toggle() }
                 Spacer()
                 Button("Следующий вопрос") {
-                    quizIndex += 1
+                    quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
                     quizRevealed = false
                 }
             }
