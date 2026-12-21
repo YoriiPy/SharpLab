@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.8.0
+- New project templates: Монстр добреет (humanity/suspicion scales from the game idea) and Сейф с кодом (1947, 5 attempts, TryParse). DEVICE_CHECK extended to 15 steps.
+
 ## 6.7.0
 - Local numeric safety: double NaN/Infinity print like C#, huge doubles no longer trap, integer arithmetic wraps unchecked instead of crashing Swift. New self-test (46 total).
 

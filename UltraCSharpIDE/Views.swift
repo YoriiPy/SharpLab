@@ -91,6 +91,8 @@ struct HomeView: View {
                 Button("Коллекции") { _ = store.createProject(name: newName, template: "Collections"); newName = "" }
                 Button("ИИ врага") { _ = store.createProject(name: newName, template: "EnemyAI"); newName = "" }
                 Button("Магазин") { _ = store.createProject(name: newName, template: "Shop"); newName = "" }
+                Button("Монстр добреет") { _ = store.createProject(name: newName, template: "Monster"); newName = "" }
+                Button("Сейф с кодом") { _ = store.createProject(name: newName, template: "Safe"); newName = "" }
                 Button("Отмена", role: .cancel) { newName = "" }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }

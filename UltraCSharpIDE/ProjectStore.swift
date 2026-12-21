@@ -138,6 +138,70 @@ final class ProjectStore: ObservableObject {
                 }
             }
             """
+        case "Monster":
+            program = """
+            using System;
+
+            // Твоя идея: монстр добреет от доброты, но убьёт, если заметит манипуляцию.
+            class Monster
+            {
+                public int Humanity { get; set; }
+                public int Suspicion { get; set; }
+
+                public void Act(string action)
+                {
+                    if (action == "еда") Humanity += 25;
+                    else if (action == "спокойно") Humanity += 15;
+                    else if (action == "резко") Suspicion += 30;
+                    else if (action == "оружие") Suspicion += 45;
+                    Console.WriteLine($"Действие: {action}. Человечность {Humanity}, подозрение {Suspicion}");
+                }
+            }
+
+            static class Program
+            {
+                static void Main()
+                {
+                    var monster = new Monster();
+                    string[] actions = { "спокойно", "еда", "спокойно", "еда" };
+                    foreach (var action in actions) monster.Act(action);
+                    if (monster.Suspicion >= 60) Console.WriteLine("Он понял манипуляцию. Конец.");
+                    else if (monster.Humanity >= 80) Console.WriteLine("Он снова становится человеком.");
+                    else Console.WriteLine("Он ещё монстр, но уже слушает тебя.");
+                }
+            }
+            """
+        case "Safe":
+            program = """
+            using System;
+
+            static class Program
+            {
+                static void Main()
+                {
+                    int code = 1947;
+                    int attempts = 5;
+                    while (attempts > 0)
+                    {
+                        Console.Write($"Код сейфа, попыток осталось: {attempts}. Ввод: ");
+                        string input = Console.ReadLine();
+                        if (!int.TryParse(input, out var guess))
+                        {
+                            Console.WriteLine("Нужны только цифры.");
+                            continue;
+                        }
+                        if (guess == code)
+                        {
+                            Console.WriteLine("Сейф открыт!");
+                            return;
+                        }
+                        attempts--;
+                        Console.WriteLine("Неверный код.");
+                    }
+                    Console.WriteLine("Сейф заблокирован.");
+                }
+            }
+            """
         default:
             program = """
             using System;

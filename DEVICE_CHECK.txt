@@ -9,3 +9,8 @@ SharpLab device check (portrait + landscape, airplane mode + network)
 8. Airplane mode: simple WriteLine still runs locally.
 9. Airplane mode with await: clear message, app stays alive.
 10. Kill app, reopen: same file, cursor line, text intact.
+11. Settings: keyboard presets Компакт/Обычная/Крупная change height, live preview matches.
+12. Portrait Console. popup: about 5 rows, WriteLine first, exceptions not on top.
+13. New project templates Монстр добреет and Сейф с кодом run locally.
+14. Tutor quiz: answer, tap Знал/Не знал, next question changes.
+15. Theme switch recolors editor immediately without typing.
