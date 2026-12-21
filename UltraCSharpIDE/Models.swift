@@ -23,6 +23,7 @@ struct IDESettings: Codable {
     var backendToken = ""
     var autoSave = true
     var completionEnabled = true
+    var offlineMode: Bool? = false
 }
 
 struct CompletionItem: Identifiable, Decodable {

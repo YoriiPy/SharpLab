@@ -93,6 +93,24 @@ struct SettingsView: View {
                         Text("\(Int(store.settings.fontSize))").monospacedDigit()
                     }
                 }
+                Section("Режим работы") {
+                    Toggle("Полностью локально без интернета", isOn: Binding(
+                        get: { store.settings.offlineMode ?? false },
+                        set: { store.settings.offlineMode = $0 }
+                    ))
+                    Text("Без интернета SharpLab автоматически использует локальные подсказки, анализ, навигацию и локальный запуск поддерживаемого C#.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Локальная документация") {
+                    ForEach(LocalCSharp.documentation, id: \.title) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title).font(.headline.monospaced())
+                            Text(item.signature).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(item.text).font(.footnote)
+                        }
+                    }
+                }
                 Section("Roslyn-сервер") {
                     TextField("Адрес сервера", text: $store.settings.backendURL)
                         .textInputAutocapitalization(.never)
@@ -119,7 +137,7 @@ struct SettingsView: View {
                     Text(status).foregroundStyle(.secondary)
                 }
                 Section {
-                    Text("Код выполняется на Roslyn-сервере. iOS не разрешает полноценный локальный .NET SDK и запуск произвольных процессов внутри приложения.")
+                    Text("Онлайн: полный Roslyn и .NET на сервере. Офлайн: локальный анализатор и локальный интерпретатор поддерживаемого C# без JIT. Полный .NET SDK внутри IPA недоступен из-за ограничений iOS.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -552,6 +570,12 @@ struct WorkspaceView: View {
             try? await Task.sleep(nanoseconds: 280_000_000)
             guard !Task.isCancelled, let current, current.isCode else { return }
             let payloads = sourcePayloads()
+            if store.settings.offlineMode == true {
+                diagnostics = LocalCSharp.diagnostics(files: payloads)
+                completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
+                status = "Локальный режим • без интернета и без JIT"
+                return
+            }
             let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
             do {
                 let result = try await client.analyze(files: payloads, path: current.relativePath, position: cursor)
@@ -559,9 +583,9 @@ struct WorkspaceView: View {
                 completions = result.completions
                 status = "Roslyn подключён • без JIT"
             } catch {
-                diagnostics = localDiagnostics()
-                completions = LocalCompletion.items(prefix: currentWord())
-                status = "Сервер недоступен, локальный режим"
+                diagnostics = LocalCSharp.diagnostics(files: payloads)
+                completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
+                status = "Нет интернета • локальный анализ"
             }
         }
     }
@@ -598,29 +622,46 @@ struct WorkspaceView: View {
         return result
     }
 
+    private func showRunResult(_ result: RunResult, local: Bool) {
+        diagnostics = result.diagnostics
+        var output = result.stdout
+        if !result.stderr.isEmpty {
+            output += (output.isEmpty ? "" : "\n") + result.stderr
+        }
+        output += "\n\n[\(local ? "Локально" : "Сервер"), код выхода: \(result.exitCode), время: \(result.milliseconds) мс]"
+        console = output
+        status = local ? "Локальный запуск завершён" : "Запуск завершён"
+    }
+
     private func run() async {
         running = true
+        if store.settings.offlineMode == true {
+            console = "Локальный запуск без интернета…"
+            showRunResult(LocalCSharp.run(files: sourcePayloads(), stdin: stdin), local: true)
+            running = false
+            return
+        }
         console = "Компиляция и запуск на Roslyn-сервере…"
         let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
         do {
             let result = try await client.run(files: sourcePayloads(), stdin: stdin)
-            diagnostics = result.diagnostics
-            var output = result.stdout
-            if !result.stderr.isEmpty {
-                output += (output.isEmpty ? "" : "\n") + result.stderr
-            }
-            output += "\n\n[Код выхода: \(result.exitCode), время: \(result.milliseconds) мс]"
-            console = output
-            status = "Запуск завершён"
+            showRunResult(result, local: false)
         } catch {
-            console = "Не удалось запустить код.\n\n\(error.localizedDescription)\n\nПроверь адрес Roslyn-сервера в настройках. Редактор и файлы работают локально, выполнение C# требует сервер из-за ограничений iOS."
-            status = "Сервер выполнения недоступен"
+            console = "Нет интернета. Запускаю локально…"
+            showRunResult(LocalCSharp.run(files: sourcePayloads(), stdin: stdin), local: true)
         }
         running = false
     }
 
     private func navigate(definition: Bool) async {
         guard let current else { return }
+        if store.settings.offlineMode == true {
+            locations = definition
+                ? LocalCSharp.definition(files: sourcePayloads(), text: text, cursor: cursor)
+                : LocalCSharp.references(files: sourcePayloads(), text: text, cursor: cursor)
+            status = locations.isEmpty ? "Локально не найдено" : "Локально найдено мест: \(locations.count)"
+            return
+        }
         let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
         do {
             locations = definition
@@ -633,7 +674,10 @@ struct WorkspaceView: View {
             }
             status = locations.isEmpty ? "Определение не найдено" : "Найдено мест: \(locations.count)"
         } catch {
-            status = "Roslyn-навигация недоступна"
+            locations = definition
+                ? LocalCSharp.definition(files: sourcePayloads(), text: text, cursor: cursor)
+                : LocalCSharp.references(files: sourcePayloads(), text: text, cursor: cursor)
+            status = locations.isEmpty ? "Локально не найдено" : "Локально найдено мест: \(locations.count)"
         }
     }
 
