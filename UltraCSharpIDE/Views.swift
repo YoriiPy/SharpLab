@@ -176,6 +176,20 @@ struct SettingsView: View {
                         get: { store.settings.useCustomKeyboard },
                         set: { store.settings.customKeyboard = $0 }
                     ))
+                    Picker("Размер клавиатуры", selection: Binding(
+                        get: {
+                            let scale = store.settings.keyboardHeightScale
+                            if scale < 0.85 { return 0 }
+                            if scale > 1.02 { return 2 }
+                            return 1
+                        },
+                        set: { store.settings.keyboardScale = [0.78, 0.92, 1.12][$0] }
+                    )) {
+                        Text("Компакт").tag(0)
+                        Text("Обычная").tag(1)
+                        Text("Крупная").tag(2)
+                    }
+                    .pickerStyle(.segmented)
                     HStack {
                         Text("Высота клавиатуры")
                         Slider(value: Binding(
@@ -578,14 +592,20 @@ struct WorkspaceView: View {
         if store.settings.completionEnabled && (!completions.isEmpty || signatureHelp != nil) {
             VStack(alignment: .leading, spacing: 6) {
                 if let signatureHelp {
-                    Text(signatureHelp)
-                        .font(.caption2.monospaced())
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    HStack(spacing: 6) {
+                        Image(systemName: "function").font(.caption2).foregroundStyle(store.settings.theme.accent.color)
+                        Text(signatureHelp)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(store.settings.theme.base.color)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(store.settings.theme.accent.color.opacity(0.45)))
                 }
                 if !completions.isEmpty {
                     completionPopup(landscape: landscape)
@@ -663,7 +683,7 @@ struct WorkspaceView: View {
                                 }
                             }
                             .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
+                            .frame(height: 36)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(index == 0 ? Color.green.opacity(0.16) : Color.clear)
                         }
@@ -672,7 +692,7 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: landscape ? 132 : 192)
+            .frame(maxHeight: landscape ? 108 : 180)
         }
         .frame(maxWidth: landscape ? 330 : 340, alignment: .leading)
         .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))

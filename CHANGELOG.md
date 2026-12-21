@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 6.3.0
+- Keyboard size presets (Компакт/Обычная/Крупная) in settings, slider stays for fine tune.
+- Signature help is a fixed 32pt themed strip; IntelliSense rows fixed 36pt, about 5 visible in portrait and 3 in landscape, never covering half the screen.
+
 ## 6.2.0
 - Live theme preview block in settings colored by current theme roles.
 
