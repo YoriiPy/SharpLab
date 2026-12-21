@@ -449,9 +449,10 @@ struct WorkspaceView: View {
             .disabled(running)
 
             Button { showConsole = true } label: {
-                Label("Консоль", systemImage: "terminal")
+                Label(diagnostics.isEmpty ? "Консоль" : "Консоль • \(diagnostics.count)", systemImage: "terminal")
             }
             .buttonStyle(.bordered)
+            .tint(diagnostics.contains { $0.severity == "Error" } ? .red : .accentColor)
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
