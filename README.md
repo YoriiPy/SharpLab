@@ -58,3 +58,8 @@ GitHub Actions собирает unsigned IPA artifact. Для установки
 - Удалённый debugger.
 - Git.
 - Несколько target framework и шаблоны проектов.
+
+
+## Local-first
+
+SharpLab works without internet: projects, editor, local IntelliSense, diagnostics, navigation, documentation, formatting, rename and local run of supported C# are on-device. The Roslyn server is an enhancement for full .NET analysis and execution when online. See ARCHITECTURE.md for the runtime comparison and roadmap. No JIT and no AI assistant are embedded.

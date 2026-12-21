@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.0
-          name: SharpLab 1.4.0
-          body: "SharpLab 1.4.0 — Roslyn rename online, local rename offline, deeper local diagnostics, backend smoke tests."
+          tag_name: v1.5.0
+          name: SharpLab 1.5.0
+          body: "SharpLab 1.5.0 — LINQ lambdas, do-while, enum, object initializer, static access, backend limits and one-time pairing."
           files: SharpLab.ipa

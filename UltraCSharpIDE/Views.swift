@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct HomeView: View {
@@ -382,7 +383,10 @@ struct WorkspaceView: View {
             .buttonStyle(.bordered)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(status).font(.caption2).lineLimit(1)
+                HStack(spacing: 4) {
+                    Circle().fill(store.settings.offlineMode == true ? Color.orange : Color.green).frame(width: 7, height: 7)
+                    Text(status).font(.caption2).lineLimit(1)
+                }
                 Text("Ошибок: \(diagnostics.filter { $0.severity == "Error" }.count) • Предупреждений: \(diagnostics.filter { $0.severity != "Error" }.count)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -483,6 +487,7 @@ struct WorkspaceView: View {
 
                 HStack {
                     Button("Очистить") { console = "" }
+                    Button("Копировать вывод") { UIPasteboard.general.string = console }
                     Spacer()
                     Button {
                         Task { await run() }
@@ -750,17 +755,10 @@ struct WorkspaceView: View {
 
     private func run() async {
         let payloads = sourcePayloads()
-        let runKey = payloads.map { $0.path + $0.text }.joined().hashValue ^ stdin.hashValue
-        if let cached = runCache[runKey] {
-            showRunResult(cached, local: store.settings.offlineMode == true)
-            status = "Кэш запуска • мгновенно"
-            return
-        }
         running = true
         if store.settings.offlineMode == true {
             console = "Локальный запуск без интернета…"
             let localResult = LocalCSharp.run(files: payloads, stdin: stdin)
-            runCache[runKey] = localResult
             showRunResult(localResult, local: true)
             running = false
             return
@@ -769,12 +767,10 @@ struct WorkspaceView: View {
         let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
         do {
             let result = try await client.run(files: payloads, stdin: stdin)
-            runCache[runKey] = result
             showRunResult(result, local: false)
         } catch {
             console = "Нет интернета. Запускаю локально…"
             let localResult = LocalCSharp.run(files: payloads, stdin: stdin)
-            runCache[runKey] = localResult
             showRunResult(localResult, local: true)
         }
         running = false

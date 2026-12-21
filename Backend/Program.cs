@@ -23,13 +23,20 @@ var cachedReferences = TrustedReferences().ToArray();
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("IDE_URLS") ?? "http://0.0.0.0:5187");
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 2 * 1024 * 1024);
 var app = builder.Build();
 
 var token = Environment.GetEnvironmentVariable("IDE_TOKEN") ?? "";
 var pairings = new ConcurrentDictionary<string, Pairing>();
 var analyzeCache = new ConcurrentDictionary<string, AnalyzeDto>();
-var runCache = new ConcurrentDictionary<string, RunDto>();
+var runSemaphore = new SemaphoreSlim(2, 2);
+var analyzeSemaphore = new SemaphoreSlim(4, 4);
 string CacheKey(object value) => Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value)));
+bool ValidFiles(IReadOnlyList<SourceFile>? files) =>
+    files is not null && files.Count <= 32
+    && files.All(f => f.Path.Length <= 256 && !f.Path.Contains("..") && !Path.IsPathRooted(f.Path) && f.Text.Length <= 128 * 1024)
+    && files.Sum(f => f.Text.Length) <= 512 * 1024
+    && files.Select(f => f.Path).Distinct().Count() == files.Count;
 var issuedTokens = new ConcurrentDictionary<string, byte>();
 var stateDirectory = Environment.GetEnvironmentVariable("STATE_DIRECTORY") ?? "/tmp/ultra-csharp-ide";
 Directory.CreateDirectory(stateDirectory);
@@ -72,7 +79,9 @@ app.MapGet("/api/pair/status/{id}", (string id) =>
 {
     if (!pairings.TryGetValue(id, out var pairing) || pairing.ExpiresAt < DateTimeOffset.UtcNow)
         return Results.NotFound();
-    return Results.Ok(new PairStatusDto(pairing.Approved, pairing.Approved ? pairing.Token : null));
+    var result = new PairStatusDto(pairing.Approved, pairing.Approved ? pairing.Token : null);
+    if (pairing.Approved) pairings.TryRemove(id, out _);
+    return Results.Ok(result);
 });
 
 app.MapPost("/api/pair/approve", (PairApproveRequest request, HttpContext context) =>
@@ -99,6 +108,10 @@ app.MapPost("/api/complete", async (CompletionRequest request) => Results.Ok(awa
 
 app.MapPost("/api/analyze", async (CompletionRequest request) =>
 {
+    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
+    if (!await analyzeSemaphore.WaitAsync(TimeSpan.FromSeconds(2))) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    try
+    {
     var key = CacheKey(request);
     if (analyzeCache.TryGetValue(key, out var cached)) return Results.Ok(cached);
     var diagnosticsTask = Task.Run(() => ReadDiagnostics(BuildCompilation(request.Files)));
@@ -108,6 +121,8 @@ app.MapPost("/api/analyze", async (CompletionRequest request) =>
     if (analyzeCache.Count > 200) analyzeCache.Clear();
     analyzeCache[key] = result;
     return Results.Ok(result);
+    }
+    finally { analyzeSemaphore.Release(); }
 });
 
 async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
@@ -284,8 +299,11 @@ app.MapPost("/api/rename", async (RenameRequest request) =>
 
 app.MapPost("/api/run", async (RunRequest request) =>
 {
-    var runKey = CacheKey(request);
-    if (runCache.TryGetValue(runKey, out var cachedRun)) return Results.Ok(cachedRun with { Milliseconds = 1 });
+    if (!ValidFiles(request.Files) || (request.Stdin?.Length ?? 0) > 64 * 1024)
+        return Results.BadRequest(new { error = "Invalid run request" });
+    if (!await runSemaphore.WaitAsync(TimeSpan.FromSeconds(2))) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    try
+    {
     var stopwatch = Stopwatch.StartNew();
     var compilation = BuildCompilation(request.Files);
     var diagnostics = ReadDiagnostics(compilation);
@@ -327,11 +345,30 @@ app.MapPost("/api/run", async (RunRequest request) =>
         start.Environment["HOME"] = directory;
 
         using var process = Process.Start(start)!;
-        await process.StandardInput.WriteAsync(request.Stdin ?? "");
-        process.StandardInput.Close();
-
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
+        async Task<string> ReadLimited(StreamReader reader)
+        {
+            var buffer = new char[4096];
+            var builder = new StringBuilder();
+            while (true)
+            {
+                var read = await reader.ReadAsync(buffer, 0, buffer.Length);
+                if (read == 0) break;
+                if (builder.Length < 100_000)
+                    builder.Append(buffer, 0, Math.Min(read, 100_000 - builder.Length));
+                if (builder.Length >= 100_000)
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                    break;
+                }
+            }
+            return builder.ToString();
+        }
+        var stdinTask = Task.Run(async () =>
+        {
+            try { await process.StandardInput.WriteAsync(request.Stdin ?? ""); process.StandardInput.Close(); } catch { }
+        });
+        var stdoutTask = ReadLimited(process.StandardOutput);
+        var stderrTask = ReadLimited(process.StandardError);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
         {
@@ -346,14 +383,14 @@ app.MapPost("/api/run", async (RunRequest request) =>
         var stdout = Limit(await stdoutTask);
         var stderr = Limit(await stderrTask);
         var runResult = new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics);
-        if (runCache.Count > 100) runCache.Clear();
-        runCache[runKey] = runResult;
         return Results.Ok(runResult);
     }
     finally
     {
         try { Directory.Delete(directory, recursive: true); } catch { }
     }
+    }
+    finally { runSemaphore.Release(); }
 });
 
 _ = Task.Run(async () =>

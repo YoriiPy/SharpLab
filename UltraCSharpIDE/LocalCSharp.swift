@@ -266,6 +266,19 @@ enum LocalCSharp {
     static func parseClasses(_ files: [SourcePayload]) -> [String: LocalClass] {
         var classes: [String: LocalClass] = [:]
         for file in files {
+            guard let regex = try? NSRegularExpression(pattern: #"\benum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}"#) else { continue }
+            for match in regex.matches(in: file.text, range: NSRange(file.text.startIndex..., in: file.text)) {
+                guard let nameRange = Range(match.range(at: 1), in: file.text),
+                      let bodyRange = Range(match.range(at: 2), in: file.text) else { continue }
+                var enumClass = LocalClass(name: String(file.text[nameRange]))
+                for member in String(file.text[bodyRange]).split(separator: ",") {
+                    let name = member.split(separator: "=").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if !name.isEmpty { enumClass.fields[name] = "int" }
+                }
+                classes[enumClass.name] = enumClass
+            }
+        }
+        for file in files {
             let text = file.text
             guard let regex = try? NSRegularExpression(pattern: #"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*([A-Za-z_][A-Za-z0-9_]*))?"#) else { continue }
             let range = NSRange(text.startIndex..., in: text)
@@ -482,6 +495,20 @@ final class LocalInterpreter {
         }
         if trimmed.hasPrefix("if") {
             return executeIf(trimmed, env: &env, thisObject: thisObject)
+        }
+        if trimmed.hasPrefix("do") {
+            guard let block = blockBody(trimmed) else { return .normal }
+            let afterBlock = trimmed.components(separatedBy: "while").last ?? ""
+            let condition = parenthesized("while" + afterBlock) ?? "false"
+            while true {
+                let flow = execute(body: block, env: &env, thisObject: thisObject)
+                if case .breakLoop = flow { break }
+                if case .returned = flow { return flow }
+                if case .thrown = flow { return flow }
+                steps += 1
+                if steps > 200_000 || !evaluate(condition, env: &env, thisObject: thisObject).truthy { break }
+            }
+            return .normal
         }
         if trimmed.hasPrefix("while") {
             guard let condition = parenthesized(trimmed), let block = blockBody(trimmed) else { return .normal }
@@ -763,6 +790,9 @@ final class LocalInterpreter {
         var receiver = thisObject
         if name.contains(".") {
             let owner = String(name.split(separator: ".").first ?? "")
+            if method == nil, let staticMethod = classes[owner]?.methods[shortName] {
+                method = staticMethod
+            }
             if let object = currentEnvValue(owner), case .object(let localObject) = object {
                 receiver = localObject
                 var currentType: String? = localObject.className
@@ -793,6 +823,11 @@ final class LocalInterpreter {
     fileprivate func popEnv() { _ = envStack.popLast() }
 
     fileprivate var lastEnvUpdate: (String, LocalValue)?
+    fileprivate func hasClass(_ name: String) -> Bool { classes[name] != nil }
+    fileprivate func classFieldDefault(_ className: String, _ field: String) -> LocalValue? {
+        guard let type = classes[className]?.fields[field] else { return nil }
+        return defaultValue(type)
+    }
     fileprivate func makeObject(className: String, arguments: [LocalValue] = []) -> LocalValue {
         if className == "Random" { return .object(LocalObject(className: "Random")) }
         let object = LocalObject(className: className)
@@ -1042,6 +1077,12 @@ private struct ExpressionParser {
 
     mutating func parseExpression() -> LocalValue {
         let condition = parseOr()
+        if match("??") {
+            let fallback = parseExpression()
+            if case .null = condition { return fallback }
+            if case .string(let value) = condition, value.isEmpty { return fallback }
+            return condition
+        }
         if match("?") {
             let whenTrue = parseExpression()
             _ = match(":")
@@ -1141,7 +1182,21 @@ private struct ExpressionParser {
         guard position < chars.count else { return .null }
         let char = chars[position]
         if char == "(" {
+            let saved = position
             position += 1
+            skipSpaces()
+            let possibleType = parseName()
+            if ["int", "double", "float", "string", "bool", "long"].contains(possibleType), match(")") {
+                let value = parseUnary()
+                switch possibleType {
+                case "int", "long": return .int(Int(value.number))
+                case "double", "float": return .double(value.number)
+                case "string": return .string(value.text)
+                case "bool": return .bool(value.truthy)
+                default: return value
+                }
+            }
+            position = saved + 1
             let value = parseExpression()
             _ = match(")")
             return value
@@ -1220,9 +1275,84 @@ private struct ExpressionParser {
                     arguments = parseArguments()
                 }
                 if position < chars.count && chars[position] == "{" {
+                    if interpreter.hasClass(className) {
+                        position += 1
+                        var depth = 1
+                        var raw = ""
+                        while position < chars.count && depth > 0 {
+                            let c = chars[position]
+                            if c == "{" { depth += 1 }
+                            if c == "}" { depth -= 1; if depth == 0 { position += 1; break } }
+                            raw.append(c); position += 1
+                        }
+                        let object = interpreter.makeObject(className: className, arguments: arguments)
+                        if case .object(let localObject) = object {
+                            for part in raw.split(separator: ",") {
+                                let pair = part.components(separatedBy: "=")
+                                guard pair.count == 2 else { continue }
+                                let field = pair[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                                var sub = ExpressionParser(text: pair[1], interpreter: interpreter, env: env, thisObject: thisObject)
+                                localObject.fields[field] = sub.parseExpression()
+                            }
+                        }
+                        return object
+                    }
                     return parsePrimary()
                 }
                 return interpreter.makeObject(className: className, arguments: arguments)
+            }
+            let linqMembers = ["Where", "Select", "OrderBy", "OrderByDescending", "Any", "All", "First", "Count", "Sum", "Average", "Min", "Max"]
+            if name.contains("."), linqMembers.contains(String(name.split(separator: ".").last ?? "")),
+               position < chars.count, chars[position] == "(" {
+                // Capture raw argument to support lambdas: x => expr
+                position += 1
+                var depth = 1
+                var raw = ""
+                while position < chars.count && depth > 0 {
+                    let c = chars[position]
+                    if c == "(" { depth += 1 }
+                    if c == ")" { depth -= 1; if depth == 0 { position += 1; break } }
+                    raw.append(c); position += 1
+                }
+                let owner = String(name.split(separator: ".").first ?? "")
+                let member = String(name.split(separator: ".").last ?? "")
+                var items: [LocalValue] = []
+                if let stored = env[owner], case .array(let values) = stored { items = values }
+                if raw.trimmingCharacters(in: .whitespaces).isEmpty {
+                    switch member {
+                    case "Count": return .int(items.count)
+                    case "Sum": return .double(items.reduce(0) { $0 + $1.number })
+                    case "Average": return .double(items.isEmpty ? 0 : items.reduce(0) { $0 + $1.number } / Double(items.count))
+                    case "Min": return .double(items.map { $0.number }.min() ?? 0)
+                    case "Max": return .double(items.map { $0.number }.max() ?? 0)
+                    case "First": return items.first ?? .null
+                    case "Any": return .bool(!items.isEmpty)
+                    default: return .array(items)
+                    }
+                }
+                let lambdaParts = raw.components(separatedBy: "=>")
+                guard lambdaParts.count == 2 else { return .null }
+                let parameter = lambdaParts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                    .split(separator: " ").last.map(String.init) ?? "x"
+                let body = lambdaParts[1]
+                func evalLambda(_ item: LocalValue) -> LocalValue {
+                    var lambdaEnv = env
+                    lambdaEnv[parameter] = item
+                    var sub = ExpressionParser(text: body, interpreter: interpreter, env: lambdaEnv, thisObject: thisObject)
+                    return sub.parseExpression()
+                }
+                switch member {
+                case "Where": return .array(items.filter { evalLambda($0).truthy })
+                case "Select": return .array(items.map { evalLambda($0) })
+                case "OrderBy": return .array(items.sorted { evalLambda($0).number < evalLambda($1).number })
+                case "OrderByDescending": return .array(items.sorted { evalLambda($0).number > evalLambda($1).number })
+                case "Any": return .bool(items.contains { evalLambda($0).truthy })
+                case "All": return .bool(items.allSatisfy { evalLambda($0).truthy })
+                case "First": return items.first { evalLambda($0).truthy } ?? .null
+                case "Count": return .int(items.filter { evalLambda($0).truthy }.count)
+                case "Sum": return .double(items.reduce(0) { $0 + evalLambda($1).number })
+                default: return .null
+                }
             }
             if match("(") {
                 interpreter.pushEnv(env)
@@ -1264,6 +1394,8 @@ private struct ExpressionParser {
                     case .string(let text) where parts[1] == "Length": result = .int(text.count)
                     default: result = env[name] ?? .null
                     }
+                } else if parts.count == 2, let value = interpreter.classFieldDefault(parts[0], parts[1]) {
+                    result = value
                 } else {
                     result = env[name] ?? .null
                 }
