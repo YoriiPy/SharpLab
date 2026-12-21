@@ -272,8 +272,10 @@ struct SettingsView: View {
                     }
                     Text(status).foregroundStyle(.secondary)
                 }
-                Section {
-                    Text("Онлайн: полный Roslyn и .NET на сервере. Офлайн: локальный анализатор и локальный интерпретатор поддерживаемого C# без JIT. Полный .NET SDK внутри IPA недоступен из-за ограничений iOS.")
+                Section("О программе") {
+                    LabeledContent("Версия", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
+                    LabeledContent("Тема", value: store.settings.theme.name)
+                    Text("SharpLab сам выбирает, как запускать код: лёгкое — прямо на телефоне, тяжёлое и полное — через сервер. Режим в интерфейсе не показывается, Пуск один.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1431,7 +1433,7 @@ struct WorkspaceView: View {
             if store.settings.offlineMode == true {
                 diagnostics = LocalCSharp.diagnostics(files: payloads)
                 completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
-                status = "Локальный режим • без интернета и без JIT"
+                status = "Локальный режим"
                 return
             }
             let snapshotPath = current.relativePath
@@ -1447,7 +1449,7 @@ struct WorkspaceView: View {
                 completions = mergeCompletions(local: localCompletions, server: result.completions)
                 if analyzeCache.count > 60 { analyzeCache.removeAll() }
                 analyzeCache[cacheKey] = (result.diagnostics, result.completions)
-                status = "Roslyn подключён • без JIT"
+                status = "Готово"
             } catch {
                 diagnostics = LocalCSharp.diagnostics(files: payloads)
                 completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)

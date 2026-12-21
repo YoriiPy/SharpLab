@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.9.0
+- About section with version/build and theme; execution mode wording removed from UI, one Пуск.
+
 ## 5.8.0
 - Pinch gesture in editor adjusts code font size 10-22pt and saves it.
 
