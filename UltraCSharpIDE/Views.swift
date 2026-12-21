@@ -915,9 +915,13 @@ struct WorkspaceView: View {
                 status = "Локальный режим • без интернета и без JIT"
                 return
             }
+            let snapshotPath = current.relativePath
+            let snapshotText = text
+            let snapshotCursor = cursor
             let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
             do {
                 let result = try await client.analyze(files: payloads, path: current.relativePath, position: cursor)
+                guard !Task.isCancelled, self.current?.relativePath == snapshotPath, self.text == snapshotText, self.cursor == snapshotCursor else { return }
                 diagnostics = result.diagnostics
                 completions = result.completions
                 if analyzeCache.count > 60 { analyzeCache.removeAll() }
