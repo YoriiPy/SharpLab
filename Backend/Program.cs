@@ -71,7 +71,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "6.5.0",
+    version = "6.9.0",
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
 }));
@@ -114,11 +114,16 @@ app.MapPost("/api/pair/approve", (PairApproveRequest request, HttpContext contex
 
 app.MapPost("/api/diagnostics", (DiagnosticsRequest request, HttpContext context) =>
 {
+    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
     var compilation = BuildCompilation(request.Files);
     return Results.Ok(ReadDiagnostics(compilation, context.RequestAborted));
 });
 
-app.MapPost("/api/complete", async (CompletionRequest request) => Results.Ok(await GetCompletions(request)));
+app.MapPost("/api/complete", async (CompletionRequest request) =>
+{
+    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
+    return Results.Ok(await GetCompletions(request));
+});
 
 app.MapPost("/api/analyze", async (CompletionRequest request, HttpContext context) =>
 {
@@ -242,6 +247,7 @@ async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
 
 app.MapPost("/api/definition", async (CompletionRequest request) =>
 {
+    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
     var document = CreateDocument(request);
     if (document is null) return Results.Ok(Array.Empty<LocationDto>());
     var rootNode = await document.GetSyntaxRootAsync();
@@ -256,6 +262,7 @@ app.MapPost("/api/definition", async (CompletionRequest request) =>
 
 app.MapPost("/api/references", async (CompletionRequest request) =>
 {
+    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
     var document = CreateDocument(request);
     if (document is null) return Results.Ok(Array.Empty<LocationDto>());
     var rootNode = await document.GetSyntaxRootAsync();
@@ -314,6 +321,7 @@ static LocationDto ToLocation(Location location)
 
 app.MapPost("/api/rename", async (RenameRequest request) =>
 {
+    if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
     var document = CreateDocument(new CompletionRequest(request.Files, request.Path, request.Position));
     if (document is null) return Results.Ok(request.Files);
     var rootNode = await document.GetSyntaxRootAsync();

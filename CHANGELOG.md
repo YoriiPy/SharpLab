@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 6.9.0
+- Backend: file validation on diagnostics/complete/definition/references/rename endpoints, health version 6.9.0.
+- Backend token moved from settings.json to iOS Keychain with automatic migration of the existing token.
+
 ## 6.8.0
 - New project templates: Монстр добреет (humanity/suspicion scales from the game idea) and Сейф с кодом (1947, 5 attempts, TryParse). DEVICE_CHECK extended to 15 steps.
 

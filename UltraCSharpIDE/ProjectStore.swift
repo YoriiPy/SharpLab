@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 @MainActor
 final class ProjectStore: ObservableObject {
@@ -350,8 +351,15 @@ final class ProjectStore: ObservableObject {
             projects = decoded.sorted { $0.modifiedAt > $1.modifiedAt }
         }
         if let data = try? Data(contentsOf: settingsURL),
-           let decoded = try? JSONDecoder().decode(IDESettings.self, from: data) {
+           var decoded = try? JSONDecoder().decode(IDESettings.self, from: data) {
+            if decoded.backendToken.isEmpty {
+                decoded.backendToken = TokenKeychain.read()
+            }
             settings = decoded
+        } else {
+            var fresh = IDESettings()
+            fresh.backendToken = TokenKeychain.read()
+            settings = fresh
         }
     }
 
@@ -362,8 +370,50 @@ final class ProjectStore: ObservableObject {
     }
 
     private func saveSettings() {
-        if let data = try? JSONEncoder().encode(settings) {
+        TokenKeychain.write(settings.backendToken)
+        var copy = settings
+        copy.backendToken = ""
+        if let data = try? JSONEncoder().encode(copy) {
             try? data.write(to: settingsURL, options: .atomic)
+        }
+    }
+}
+
+// Backend token lives in Keychain, not in settings.json.
+enum TokenKeychain {
+    private static let service = "com.gasan.ultracsharpide"
+    private static let account = "backend-token"
+
+    static func read() -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    static func write(_ token: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        if token.isEmpty {
+            SecItemDelete(query as CFDictionary)
+            return
+        }
+        let attributes: [String: Any] = [kSecValueData as String: Data(token.utf8)]
+        if SecItemUpdate(query as CFDictionary, attributes as CFDictionary) == errSecItemNotFound {
+            var insert = query
+            insert[kSecValueData as String] = Data(token.utf8)
+            insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            SecItemAdd(insert as CFDictionary, nil)
         }
     }
 }
