@@ -702,7 +702,7 @@ enum LocalCSharp {
                 }
                 // LOCAL010: division or modulo by a literal zero.
                 if line.range(of: #"[\/%]\s*0(\.0+)?\s*([;),]|$)"#, options: .regularExpression) != nil {
-                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: 1, severity: "Error", message: "Деление на ноль: программа упадёт с DivideByZeroException.", code: "LOCAL010"))
+                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: 1, severity: "Warning", message: "Деление на ноль: для целых чисел программа упадёт с DivideByZeroException, для double получится Infinity или NaN.", code: "LOCAL010"))
                 }
                 if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("[") { continue }
                 if line.hasSuffix(";") || line.hasSuffix("{") || line.hasSuffix("}") || line.hasSuffix(":")
@@ -773,7 +773,7 @@ enum LocalCSharp {
             do {
                 var known: Set<String> = ["Console", "Math", "Convert", "String", "DateTime", "Random",
                     "Environment", "Exception", "List", "Dictionary", "HashSet", "Queue", "Stack",
-                    "StringBuilder", "Task", "Vec3", "System", "int", "double", "long", "bool", "string", "char"]
+                    "StringBuilder", "Task", "Thread", "Guid", "Array", "Char", "Vec3", "System", "int", "double", "long", "bool", "string", "char"]
                 known.formUnion(parseClasses(files).keys)
                 if let decl = try? NSRegularExpression(pattern: #"\b(?:var|int|double|float|bool|string|char|long|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\b"#) {
                     for match in decl.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) {
@@ -995,6 +995,12 @@ enum LocalCSharp {
             ("params аргументы", "using System; class P{static int Sum(params int[] values){int s=0; foreach(var v in values){s+=v;} return s;} static void Main(){Console.WriteLine(Sum(1,2,3,4)); Console.WriteLine(Sum()); Console.WriteLine(Sum(new int[]{5,6}));}}", "10\n0\n11"),
             ("Необязательные параметры", "using System; class P{static string Greet(string name=\"Гасан\", int level=1){return name+\" \"+level;} static void Main(){Console.WriteLine(Greet()); Console.WriteLine(Greet(\"Шопи\")); Console.WriteLine(Greet(\"Шопи\",5));}}", "Гасан 1\nШопи 1\nШопи 5"),
             ("params строки", "using System; class P{static string JoinNames(string prefix, params string[] names){return prefix+names.Length;} static void Main(){Console.WriteLine(JoinNames(\"игроков: \",\"А\",\"Б\",\"В\"));}}", "игроков: 3"),
+            ("DivideByZeroException", "using System; class P{static void Main(){try{int x=0; Console.WriteLine(10/x);}catch{Console.WriteLine(\"div\");}}}", "div"),
+            ("double деление и остаток", "using System; class P{static void Main(){Console.WriteLine(5.0/0); Console.WriteLine(5.5%2);}}", "Infinity\n1.5"),
+            ("Index и Key исключения", "using System; using System.Collections.Generic; class P{static void Main(){var xs=new List<int>{1}; try{Console.WriteLine(xs[10]);}catch{Console.WriteLine(\"index\");} var d=new Dictionary<string,int>(); try{Console.WriteLine(d[\"нет\"]);}catch{Console.WriteLine(\"key\");}}}", "index\nkey"),
+            ("Stack Peek и HashSet", "using System; using System.Collections.Generic; class P{static void Main(){var s=new Stack<int>(); s.Push(1); s.Push(2); Console.WriteLine(s.Peek()); var set=new HashSet<int>(); Console.WriteLine(set.Add(7)); Console.WriteLine(set.Add(7)); Console.WriteLine(set.Count);}}", "2\nTrue\nFalse\n1"),
+            ("Dictionary Add и Remove", "using System; using System.Collections.Generic; class P{static void Main(){var d=new Dictionary<string,int>(); d.Add(\"hp\",100); try{d.Add(\"hp\",50);}catch{Console.WriteLine(\"dup\");} Console.WriteLine(d.Remove(\"mp\")); Console.WriteLine(d[\"hp\"]);}}", "dup\nFalse\n100"),
+            ("Math.Round цифры и bool.Parse", "using System; class P{static void Main(){Console.WriteLine(Math.Round(1.2345,2)); try{bool.Parse(\"abc\");}catch{Console.WriteLine(\"format\");} Console.Clear(); Console.WriteLine(\"ok\");}}", "1.23\nformat\nok"),
             ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1449,6 +1455,8 @@ final class LocalInterpreter {
     private let methods: [String: [LocalMethod]]
     private var staticStorage: [String: [String: LocalValue]] = [:]
     private var collectionAliases: [String: Set<String>] = [:]
+    private var collectionKinds: [String: String] = [:]
+    fileprivate func throwLocal(_ message: String) { if pendingThrown == nil { pendingThrown = message } }
 
     init(files: [SourcePayload], stdin: String) {
         let files = files.map { SourcePayload(path: $0.path, text: LocalInterpreter.stripComments($0.text)) }
@@ -1619,7 +1627,7 @@ final class LocalInterpreter {
             } else {
                 value = expr.isEmpty ? "" : evaluate(expr, env: &env, thisObject: thisObject).text
             }
-            if output.count < 64_000 {
+            if pendingThrown == nil && output.count < 64_000 {
                 let chunk = String((value + (isLine ? "\n" : "")).prefix(64_000 - output.count))
                 output += chunk
                 onOutput?(chunk)
@@ -1636,6 +1644,9 @@ final class LocalInterpreter {
                 env[declaration.name] = declaration.value.map { evaluate($0, env: &env, thisObject: thisObject) } ?? defaultValue(declaration.type)
             }
             unlinkCollectionAlias(declaration.name)
+            for kind in ["HashSet", "Stack", "Queue", "List"] where declaration.type.hasPrefix(kind) || (declaration.value?.contains("new " + kind) ?? false) {
+                collectionKinds[declaration.name] = kind
+            }
             if let rawValue = declaration.value {
                 registerCollectionAlias(declaration.name, expression: rawValue, env: env)
             }
@@ -1888,6 +1899,10 @@ final class LocalInterpreter {
             if milliseconds > 0 { Thread.sleep(forTimeInterval: Double(milliseconds) / 1000) }
             return .null
         }
+        if name == "Console.Clear" || name == "Console.ResetColor" {
+            output = ""
+            return .null
+        }
         if name == "Console.ReadKey" {
             if inputLines.isEmpty { return .string("") }
             let line = inputLines[0]
@@ -1945,7 +1960,10 @@ final class LocalInterpreter {
             case "Min": return .double(values.min() ?? 0)
             case "Pow": return .double(pow(values.first ?? 0, values.dropFirst().first ?? 0))
             case "Sqrt": return .double(sqrt(values.first ?? 0))
-            case "Round": return .double((values.first ?? 0).rounded(.toNearestOrEven))
+            case "Round":
+                let digits = values.count > 1 ? min(15, max(0, safeClampedInt(values[1]))) : 0
+                let factor = pow(10.0, Double(digits))
+                return .double(((values.first ?? 0) * factor).rounded(.toNearestOrEven) / factor)
             case "Floor": return .double(floor(values.first ?? 0))
             case "Ceiling": return .double(ceil(values.first ?? 0))
             case "Sign": return .int((values.first ?? 0) > 0 ? 1 : ((values.first ?? 0) < 0 ? -1 : 0))
@@ -2006,7 +2024,11 @@ final class LocalInterpreter {
             return .double(arguments.first?.number ?? 0)
         }
         if name == "bool.Parse" {
-            return .bool((arguments.first?.text ?? "").lowercased() == "true")
+            let text = (arguments.first?.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+            if text == "true" { return .bool(true) }
+            if text == "false" { return .bool(false) }
+            pendingThrown = "FormatException: \(arguments.first?.text ?? "")"
+            return .bool(false)
         }
         if name == "Convert.ToBoolean" {
             return .bool(arguments.first?.truthy ?? false)
@@ -2100,7 +2122,14 @@ final class LocalInterpreter {
                 case .array(var values):
                     switch member {
                     case "Add":
-                        if let value = arguments.first { values.append(value) }
+                        if let value = arguments.first {
+                            if collectionKinds[parts[0]] == "HashSet" {
+                                if values.contains(where: { $0.text == value.text }) { return .bool(false) }
+                                values.append(value)
+                                lastEnvUpdate = (parts[0], .array(values)); return .bool(true)
+                            }
+                            values.append(value)
+                        }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "AddRange":
                         if case .array(let extra) = arguments.first ?? .null { values += extra }
@@ -2137,23 +2166,32 @@ final class LocalInterpreter {
                         if let value = arguments.first { values.append(value) }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "Dequeue":
-                        let value = values.isEmpty ? LocalValue.null : values.removeFirst()
+                        if values.isEmpty { pendingThrown = "InvalidOperationException: очередь пуста"; return .null }
+                        let value = values.removeFirst()
                         lastEnvUpdate = (parts[0], .array(values)); return value
                     case "Pop":
-                        let value = values.isEmpty ? LocalValue.null : values.removeLast()
+                        if values.isEmpty { pendingThrown = "InvalidOperationException: стек пуст"; return .null }
+                        let value = values.removeLast()
                         lastEnvUpdate = (parts[0], .array(values)); return value
                     case "Peek":
-                        return values.first ?? .null
+                        if values.isEmpty { pendingThrown = "InvalidOperationException: коллекция пуста"; return .null }
+                        return collectionKinds[parts[0]] == "Stack" ? (values.last ?? .null) : (values.first ?? .null)
                     default: break
                     }
                 case .dictionary(var values):
                     switch member {
                     case "Add":
-                        if arguments.count > 1 { values[arguments[0].text] = arguments[1] }
+                        if arguments.count > 1 {
+                            if values[arguments[0].text] != nil {
+                                pendingThrown = "ArgumentException: ключ уже существует"
+                                return .null
+                            }
+                            values[arguments[0].text] = arguments[1]
+                        }
                         lastEnvUpdate = (parts[0], .dictionary(values)); return .null
                     case "Remove":
-                        values.removeValue(forKey: arguments.first?.text ?? "")
-                        lastEnvUpdate = (parts[0], .dictionary(values)); return .bool(true)
+                        let existed = values.removeValue(forKey: arguments.first?.text ?? "") != nil
+                        lastEnvUpdate = (parts[0], .dictionary(values)); return .bool(existed)
                     case "ContainsKey": return .bool(values[arguments.first?.text ?? ""] != nil)
                     case "ContainsValue": return .bool(values.values.contains { $0.text == arguments.first?.text })
                     case "Clear":
@@ -2815,13 +2853,23 @@ private struct ExpressionParser {
             } else if match("/") {
                 let right = parseUnary()
                 if isDouble(left) || isDouble(right) {
-                    left = .double(right.number == 0 ? 0 : left.number / right.number)
+                    left = .double(left.number / right.number)
+                } else if safeInt(right) == 0 {
+                    interpreter.throwLocal("DivideByZeroException: деление целого числа на ноль")
+                    left = .int(0)
                 } else {
-                    left = .int(safeInt(right) == 0 ? 0 : (safeInt(left) == Int.min && safeInt(right) == -1 ? Int.min : safeInt(left) / safeInt(right)))
+                    left = .int(safeInt(left) == Int.min && safeInt(right) == -1 ? Int.min : safeInt(left) / safeInt(right))
                 }
             } else if match("%") {
                 let right = parseUnary()
-                left = .int(safeInt(right) == 0 || safeInt(right) == -1 ? 0 : safeInt(left) % safeInt(right))
+                if isDouble(left) || isDouble(right) {
+                    left = .double(left.number.truncatingRemainder(dividingBy: right.number))
+                } else if safeInt(right) == 0 {
+                    interpreter.throwLocal("DivideByZeroException: остаток от деления на ноль")
+                    left = .int(0)
+                } else {
+                    left = .int(safeInt(right) == -1 ? 0 : safeInt(left) % safeInt(right))
+                }
             } else { break }
         }
         return left
@@ -3162,13 +3210,18 @@ private struct ExpressionParser {
                 switch result {
                 case .array(let values):
                     let index = safeClampedInt(key.number)
-                    result = values.indices.contains(index) ? values[index] : .null
+                    if values.indices.contains(index) { result = values[index] }
+                    else { interpreter.throwLocal("IndexOutOfRangeException: индекс \(index) вне диапазона"); result = .null }
                 case .dictionary(let values):
-                    result = values[key.text] ?? .null
+                    if let value = values[key.text] { result = value }
+                    else { interpreter.throwLocal("KeyNotFoundException: ключа \(key.text) нет в словаре"); result = .null }
                 case .string(let text):
                     let index = safeClampedInt(key.number)
-                    result = index >= 0 && index < text.count
-                        ? .string(String(text[text.index(text.startIndex, offsetBy: index)])) : .null
+                    if index >= 0 && index < text.count {
+                        result = .string(String(text[text.index(text.startIndex, offsetBy: index)]))
+                    } else {
+                        interpreter.throwLocal("IndexOutOfRangeException: индекс \(index) вне строки"); result = .null
+                    }
                 default:
                     result = .null
                 }

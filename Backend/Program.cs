@@ -131,7 +131,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "8.18.0",
+    version = "8.19.0",
     sandbox = sandboxAvailable,
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "run-stream", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }

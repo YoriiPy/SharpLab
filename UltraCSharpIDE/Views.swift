@@ -411,6 +411,7 @@ struct WorkspaceView: View {
     @State private var status = "Локальный редактор"
     @State private var analysisTask: Task<Void, Never>?
     @State private var analysisGeneration = 0
+    @State private var completionGeneration = 0
     @State private var serverFailures = 0
     @State private var serverBackoffUntil = Date.distantPast
     @State private var locations: [LocationItem] = []
@@ -1560,7 +1561,9 @@ struct WorkspaceView: View {
         dirty = true
         analysisTask?.cancel()
         analysisGeneration += 1
+        completionGeneration += 1
         let generation = analysisGeneration
+        let completionGen = completionGeneration
         // Local analysis runs off the main thread; a keystroke never waits
         // for completions, diagnostics, disk or network. Stale generations
         // are dropped so fast typing cannot be overwritten by old results.
@@ -1573,7 +1576,7 @@ struct WorkspaceView: View {
                 let localCompletions = LocalCSharp.completions(files: payloads, currentPath: snapshotPath, text: snapshotText, cursor: snapshotCursor)
                 let localSignature = LocalCSharp.signatureHelp(files: payloads, text: snapshotText, cursor: snapshotCursor)
                 await MainActor.run {
-                    guard generation == analysisGeneration, text == snapshotText, cursor == snapshotCursor else { return }
+                    guard completionGen == completionGeneration, text == snapshotText, cursor == snapshotCursor else { return }
                     completions = localCompletions
                     signatureHelp = localSignature
                 }
@@ -1584,10 +1587,11 @@ struct WorkspaceView: View {
             guard !Task.isCancelled, let current, current.isCode else { return }
             saveCurrent()
             let payloads = sourcePayloads(saveCurrentFirst: false)
-            diagnostics = await Task.detached(priority: .utility) {
+            let localDiagnostics = await Task.detached(priority: .utility) {
                 LocalCSharp.diagnostics(files: payloads)
             }.value
             guard !Task.isCancelled, generation == analysisGeneration else { return }
+            diagnostics = localDiagnostics
             TutorHistory.record(diagnostics: diagnostics)
             let digest = SHA256.hash(data: Data((payloads.map { $0.path + "\0" + $0.text }.joined(separator: "\0") + "|\(cursor)").utf8))
             let cacheKey = digest.map { String(format: "%02x", $0) }.joined()
@@ -1629,8 +1633,8 @@ struct WorkspaceView: View {
 
     private func updateLocalIntelliSense() {
         guard let current, current.isCode, store.settings.completionEnabled else { return }
-        analysisGeneration += 1
-        let generation = analysisGeneration
+        completionGeneration += 1
+        let generation = completionGeneration
         let payloads = sourcePayloads(saveCurrentFirst: false)
         let snapshotText = text
         let snapshotCursor = cursor
@@ -1639,7 +1643,7 @@ struct WorkspaceView: View {
             let localCompletions = LocalCSharp.completions(files: payloads, currentPath: snapshotPath, text: snapshotText, cursor: snapshotCursor)
             let localSignature = LocalCSharp.signatureHelp(files: payloads, text: snapshotText, cursor: snapshotCursor)
             await MainActor.run {
-                guard generation == analysisGeneration, text == snapshotText, cursor == snapshotCursor else { return }
+                guard generation == completionGeneration, text == snapshotText, cursor == snapshotCursor else { return }
                 completions = localCompletions
                 signatureHelp = localSignature
             }
