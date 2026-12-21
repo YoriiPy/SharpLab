@@ -18,6 +18,28 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(spacing: 10) {
+                        Image(systemName: store.settings.offlineMode == true ? "wifi.slash" : "bolt.fill")
+                            .foregroundStyle(store.settings.offlineMode == true ? .orange : .green)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.settings.offlineMode == true ? "Полностью локально" : "Local-first + Roslyn").font(.subheadline.weight(.bold))
+                            Text(store.settings.offlineMode == true ? "Анализ, подсказки и запуск без интернета" : "Локально сразу, сервер усиливает онлайн")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if filtered.isEmpty {
+                    Section {
+                        VStack(spacing: 8) {
+                            Image(systemName: "folder.badge.plus").font(.largeTitle).foregroundStyle(.green)
+                            Text("Нет проектов").font(.headline)
+                            Text("Нажми + и создай первый C# проект").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                    }
+                }
                 ForEach(filtered) { project in
                     NavigationLink {
                         WorkspaceView(project: project)
