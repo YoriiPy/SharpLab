@@ -311,6 +311,7 @@ enum LocalCSharp {
             ("WriteLine формат", "using System; class P{static void Main(){Console.WriteLine(\"hp={0} mp={1}\", 100, 50);}}", "hp=100 mp=50"),
             ("Target-typed new", "using System; using System.Collections.Generic; class P{static void Main(){List<int> xs=new(); xs.Add(7); Console.WriteLine(xs[0]);}}", "7"),
             ("Math.Sign", "using System; class P{static void Main(){Console.WriteLine(Math.Sign(-5)+Math.Sign(3));}}", "0"),
+            ("List Sort строки", "using System; using System.Collections.Generic; class P{static void Main(){var xs=new List<string>{\"b\",\"a\"}; xs.Sort(); Console.WriteLine(xs[0]);}}", "a"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
