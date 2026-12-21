@@ -303,6 +303,7 @@ enum LocalCSharp {
             ("Присваивание сравнения", "using System; class P{static void Main(){bool ok=false; int x=2; ok=x==2; Console.WriteLine(ok);}}", "True"),
             ("this поле", "using System; class Player{public int Health; public Player(int health){this.Health=health;}} class P{static void Main(){var p=new Player(100); Console.WriteLine(p.Health);}}", "100"),
             ("Инициализатор поля", "using System; class Player{public int Health=100; public void Hit(){Health-=30;}} class P{static void Main(){var p=new Player(); p.Hit(); Console.WriteLine(p.Health);}}", "70"),
+            ("Enum значения", "using System; enum Color{Red=5,Green,Blue} class P{static void Main(){Console.WriteLine((int)Color.Green);}}", "6"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -349,9 +350,17 @@ enum LocalCSharp {
                 guard let nameRange = Range(match.range(at: 1), in: file.text),
                       let bodyRange = Range(match.range(at: 2), in: file.text) else { continue }
                 var enumClass = LocalClass(name: String(file.text[nameRange]))
+                var nextValue = 0
                 for member in String(file.text[bodyRange]).split(separator: ",") {
-                    let name = member.split(separator: "=").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    if !name.isEmpty { enumClass.fields[name] = "int" }
+                    let parts = member.split(separator: "=")
+                    let name = parts.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if name.isEmpty { continue }
+                    if parts.count > 1, let explicit = Int(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) {
+                        nextValue = explicit
+                    }
+                    enumClass.fields[name] = "int"
+                    enumClass.fieldInitializers[name] = String(nextValue)
+                    nextValue += 1
                 }
                 classes[enumClass.name] = enumClass
             }
@@ -984,7 +993,11 @@ final class LocalInterpreter {
     fileprivate var lastEnvUpdate: (String, LocalValue)?
     fileprivate func hasClass(_ name: String) -> Bool { classes[name] != nil }
     fileprivate func classFieldDefault(_ className: String, _ field: String) -> LocalValue? {
-        guard let type = classes[className]?.fields[field] else { return nil }
+        guard let localClass = classes[className], let type = localClass.fields[field] else { return nil }
+        if let initializer = localClass.fieldInitializers[field] {
+            var env: [String: LocalValue] = [:]
+            return evaluate(initializer, env: &env, thisObject: nil)
+        }
         return defaultValue(type)
     }
     fileprivate func makeObject(className: String, arguments: [LocalValue] = []) -> LocalValue {
