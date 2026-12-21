@@ -119,6 +119,24 @@ enum TutorAI {
         ("Зачем enum вместо int для состояния врага?", "Имена вместо магических чисел, компилятор ловит опечатки", "EnemyState.Attack читается, а state = 3 ничего не объясняет.")
     ]
 
+    static func quizChoices(index: Int) -> [String] {
+        let item = quiz[index % quiz.count]
+        var distractors: [String] = []
+        var step = 7
+        while distractors.count < 3 && step < quiz.count * 2 {
+            let candidate = quiz[(index + step) % quiz.count].answer
+            if candidate != item.answer && !distractors.contains(candidate) {
+                distractors.append(candidate)
+            }
+            step += 5
+        }
+        var choices = distractors + [item.answer]
+        // Deterministic rotation so the right answer is not always last.
+        let rotate = index % choices.count
+        choices = Array(choices[rotate...]) + Array(choices[..<rotate])
+        return choices
+    }
+
     static let patterns: [(name: String, idea: String, question: String)] = [
         ("Состояние + switch", "enum состояния врага и switch по нему: Patrol, Chase, Search, Attack. Один источник правды вместо флагов.", "Какое состояние сейчас у врага и кто имеет право его менять?"),
         ("Интерфейс взаимодействия", "IInteractable для двери, ключа и шкафа: одна клавиша E, разные действия.", "Что общего у всех объектов, с которыми игрок взаимодействует?"),
@@ -171,6 +189,8 @@ enum TutorAI {
             return "Строка \(diagnostic.line): точка с запятой после if/while/for обрывает условие. Блок ниже выполнится всегда. Убери ; после закрывающей скобки условия."
         case "LOCAL010":
             return "Строка \(diagnostic.line): деление на ноль роняет программу. Сначала проверь, что делитель не равен нулю."
+        case "LOCAL012":
+            return "Строка \(diagnostic.line): такое имя компилятор не знает. Проверь написание по буквам: Console, Math, Convert пишутся именно так."
         case "LOCAL011":
             return "Такой приём в телефонном запуске пока не исполняется. Можно переписать проще или запустить, когда сеть есть."
         case "CS1002":
@@ -466,6 +486,7 @@ struct TutorView: View {
     @State private var done = TutorHistory.doneTasks()
     @State private var quizIndex = 0
     @State private var quizRevealed = false
+    @State private var quizChoice: String?
 
     private var report: TutorReport {
         TutorAI.analyze(files: files, currentText: currentText, diagnostics: diagnostics)
@@ -555,6 +576,25 @@ struct TutorView: View {
         Section("Проверка себя") {
             let item = TutorAI.quiz[quizIndex % TutorAI.quiz.count]
             Text(item.question).font(.headline)
+            ForEach(TutorAI.quizChoices(index: quizIndex), id: \.self) { choice in
+                Button {
+                    quizChoice = choice
+                    quizRevealed = true
+                    TutorHistory.recordQuiz(index: quizIndex % TutorAI.quiz.count, known: choice == item.answer)
+                } label: {
+                    HStack {
+                        Text(choice).font(.subheadline).multilineTextAlignment(.leading)
+                        Spacer()
+                        if quizRevealed && choice == item.answer {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if quizRevealed && choice == quizChoice {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                        }
+                    }
+                }
+                .disabled(quizRevealed)
+                .foregroundStyle(quizRevealed && choice == item.answer ? .green : .primary)
+            }
             if quizRevealed {
                 Text("Ответ: \(item.answer)").font(.subheadline.weight(.bold)).foregroundStyle(.green)
                 Text(item.why).font(.footnote).foregroundStyle(.secondary)
@@ -567,6 +607,8 @@ struct TutorView: View {
                         TutorHistory.recordQuiz(index: quizIndex % TutorAI.quiz.count, known: true)
                         quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
                         quizRevealed = false
+                    quizChoice = nil
+                        quizChoice = nil
                     }
                     .foregroundStyle(.green)
                     Spacer()
@@ -574,6 +616,8 @@ struct TutorView: View {
                         TutorHistory.recordQuiz(index: quizIndex % TutorAI.quiz.count, known: false)
                         quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
                         quizRevealed = false
+                    quizChoice = nil
+                        quizChoice = nil
                     }
                     .foregroundStyle(.orange)
                 }
@@ -591,6 +635,7 @@ struct TutorView: View {
                 Button("Следующий вопрос") {
                     quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
                     quizRevealed = false
+                    quizChoice = nil
                 }
             }
         }

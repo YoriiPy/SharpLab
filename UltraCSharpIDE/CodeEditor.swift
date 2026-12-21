@@ -479,7 +479,22 @@ struct CodeEditor: UIViewRepresentable {
                 }
                 return
             }
+            // Snippet keys land the cursor where typing continues,
+            // not after the closing brace.
+            let snippetCursor: [String: Int] = [
+                "Console.WriteLine();": -2,
+                "if () {\n    \n}": -10,
+                "while () {\n    \n}": -10,
+                "for (int i = 0; i < 10; i++) {\n    \n}": -2,
+                "foreach (var item in items) {\n    \n}": -2,
+                "public int  { get; set; }": -14,
+                "class \n{\n    \n}": -9,
+                "try {\n    \n} catch (Exception ex) {\n    \n}": -32
+            ]
             view.insertText(text)
+            if let offset = snippetCursor[text] {
+                move(view, offset: offset)
+            }
         }
 
         private func keyboardDelete() {
@@ -728,6 +743,7 @@ final class SharpKeyboardView: UIView {
     private var capsLocked = false
     private var lastShiftTap = Date.distantPast
     private var backspaceTimer: Timer?
+    private var suppressTapUntil: [ObjectIdentifier: Date] = [:]
     private var previousMode: Mode = .en
     private let stack = UIStackView()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
@@ -825,6 +841,11 @@ final class SharpKeyboardView: UIView {
         }
     }
 
+    private func suppressNextTap(_ view: UIView?) {
+        guard let view else { return }
+        suppressTapUntil[ObjectIdentifier(view)] = Date().addingTimeInterval(1.2)
+    }
+
     private func makeKey(_ title: String, kind: Kind, weight: CGFloat = 1, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .custom)
         button.setTitle(title, for: .normal)
@@ -842,6 +863,12 @@ final class SharpKeyboardView: UIView {
         button.tag = Int(weight * 100)
         button.addAction(UIAction { [weak self, weak button] _ in
             guard let self else { return }
+            // A long-press or swipe already inserted its alternate; the
+            // touch-up that follows must not insert the plain key too.
+            if let button, let until = self.suppressTapUntil[ObjectIdentifier(button)], Date() < until {
+                self.suppressTapUntil[ObjectIdentifier(button)] = nil
+                return
+            }
             if [";", "{ }", "( )", "[ ]", "⏎", "▶ Пуск"].contains(title) {
                 self.haptic.impactOccurred(intensity: 0.55)
             }
@@ -901,6 +928,7 @@ final class SharpKeyboardView: UIView {
 
     @objc private func letterLongPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began, let raw = recognizer.view?.accessibilityIdentifier else { return }
+        suppressNextTap(recognizer.view)
         haptic.impactOccurred(intensity: 0.9)
         let alternates: [String: String] = ["a": "@", "s": "$", "d": "#", "f": "%", "g": "&", "h": "*", "j": "_", "k": "-", "l": "+", "q": "!", "w": "?", "e": "=", "r": "|", "t": "~", "y": "^", "u": "(", "i": ")", "o": "[", "p": "]", "z": "<", "x": ">", "c": "{", "v": "}", "b": "/", "n": "\\", "m": ":"]
         onInsert(alternates[raw] ?? raw.uppercased())
@@ -949,6 +977,7 @@ final class SharpKeyboardView: UIView {
 
     @objc private func symbolSwipedUp(_ recognizer: UISwipeGestureRecognizer) {
         guard let raw = recognizer.view?.accessibilityIdentifier else { return }
+        suppressNextTap(recognizer.view)
         haptic.impactOccurred(intensity: 0.7)
         let alternates: [String: String] = ["=": "==", "!": "!=", ".": "?.", ",": ":", "{}": "{\n    \n}", "()": "{\n    \n}", "[]": "<>", "=>": "==", "&&": "||", "+": "++", "-": "--", "*": "*=", "/": "//", "_": "__", "\"": "\"\"", "'": "\"", ":": "::", ";": ";\n"]
         onInsert(alternates[raw] ?? raw)
@@ -1005,6 +1034,7 @@ final class SharpKeyboardView: UIView {
         let delta = translation.x - spaceAccumulator
         let step: CGFloat = 11
         if abs(delta) >= step {
+            suppressNextTap(recognizer.view)
             let chars = Int(delta / step)
             onMove(chars, 0)
             spaceAccumulator += CGFloat(chars) * step
@@ -1075,6 +1105,7 @@ final class SharpKeyboardView: UIView {
 
     @objc private func modeLongPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began, mode != .extra else { return }
+        suppressNextTap(recognizer.view)
         previousMode = mode
         mode = .extra
         haptic.impactOccurred(intensity: 0.7)
@@ -1128,6 +1159,7 @@ final class SharpKeyboardView: UIView {
     @objc private func backspaceLongPressed(_ recognizer: UILongPressGestureRecognizer) {
         switch recognizer.state {
         case .began:
+            suppressNextTap(recognizer.view)
             haptic.impactOccurred(intensity: 0.9)
             onDeleteWord()
             backspaceTimer?.invalidate()

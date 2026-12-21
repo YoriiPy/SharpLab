@@ -131,9 +131,9 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "8.10.0",
+    version = "8.11.0",
     sandbox = sandboxAvailable,
-    features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
+    features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "run-stream", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
 }));
 
@@ -608,6 +608,157 @@ app.MapPost("/api/run", async (RunRequest request, HttpContext context) =>
     catch (OperationCanceledException)
     {
         return Results.Ok(new RunDto("", "Остановлено: общий дедлайн запуска (25 секунд).", 124, 25000, Array.Empty<DiagnosticDto>()));
+    }
+    finally { runSemaphore.Release(); }
+});
+
+app.MapPost("/api/run/stream", async (RunRequest request, HttpContext context) =>
+{
+    context.Response.ContentType = "application/x-ndjson";
+    var writeLock = new SemaphoreSlim(1, 1);
+    async Task WriteEvent(object value)
+    {
+        await writeLock.WaitAsync();
+        try
+        {
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(value, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }) + "\n");
+            await context.Response.Body.FlushAsync();
+        }
+        catch { }
+        finally { writeLock.Release(); }
+    }
+    if (!ValidFiles(request.Files) || (request.Stdin?.Length ?? 0) > 64 * 1024)
+        { context.Response.StatusCode = StatusCodes.Status400BadRequest; return; }
+    if (!await runSemaphore.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted)) { context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable; return; }
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+    deadline.CancelAfter(TimeSpan.FromSeconds(25));
+    try
+    {
+    var stopwatch = Stopwatch.StartNew();
+    var compilation = BuildCompilation(request.Files);
+    var diagnostics = ReadDiagnostics(compilation, deadline.Token);
+    if (diagnostics.Any(x => x.Severity == "Error"))
+    {
+        await WriteEvent(new { type = "final", result = new RunDto("", "Компиляция не удалась.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics) }); return;
+    }
+
+    var directory = Path.Combine(Path.GetTempPath(), "ultra-csharp-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var dllPath = Path.Combine(directory, "UserProgram.dll");
+        var runKey = CacheKey(request.Files);
+        if (!runDllCache.TryGetValue(runKey, out var dllBytes))
+        {
+            using var memory = new MemoryStream();
+            var emit = compilation.Emit(memory, cancellationToken: deadline.Token);
+            if (!emit.Success)
+            {
+                await WriteEvent(new { type = "final", result = new RunDto("", "Ошибка записи сборки.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics) }); return;
+            }
+            dllBytes = memory.ToArray();
+            if (runDllCache.Count > 64) runDllCache.Clear();
+            runDllCache[runKey] = dllBytes;
+        }
+        await File.WriteAllBytesAsync(dllPath, dllBytes, deadline.Token);
+
+        var runtimeMajor = Environment.Version.Major;
+        var runtimeConfig = "{\"runtimeOptions\":{\"tfm\":\"net" + runtimeMajor + ".0\",\"framework\":{\"name\":\"Microsoft.NETCore.App\",\"version\":\"" + runtimeMajor + ".0.0\"}}}";
+        await File.WriteAllTextAsync(Path.Combine(directory, "UserProgram.runtimeconfig.json"), runtimeConfig, deadline.Token);
+
+        if (requireSandbox && !sandboxAvailable)
+            await WriteEvent(new { type = "final", result = new RunDto("", "Не запущено: песочница недоступна.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics) }); return;
+        var dotnetPath = Environment.ProcessPath ?? "/opt/dotnet/dotnet";
+        var dotnetDirectory = Path.GetDirectoryName(dotnetPath) ?? "/opt/dotnet";
+        var binds = new List<string> { "--ro-bind /usr /usr" };
+        foreach (var path in new[] { "/lib", "/lib64", dotnetDirectory }.Distinct())
+            if (Directory.Exists(path)) binds.Add($"--ro-bind {path} {path}");
+        var start = sandboxAvailable
+            ? new ProcessStartInfo("/usr/bin/bwrap",
+                string.Join(" ", binds) + $" --bind \"{directory}\" \"{directory}\" --dev /dev --proc /proc --unshare-net --unshare-pid --unshare-ipc --unshare-uts --cap-drop ALL --new-session --die-with-parent \"{dotnetPath}\" \"{dllPath}\"")
+            : new ProcessStartInfo(dotnetPath, $"\"{dllPath}\"");
+        start.WorkingDirectory = directory;
+        start.RedirectStandardInput = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.Environment.Clear();
+        start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
+        start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        // Real RyuJIT in the separate user process: no ReadyToRun image,
+        // tiered compilation on, quick JIT for loops, no PGO profiling.
+        start.Environment["DOTNET_ReadyToRun"] = "0";
+        start.Environment["DOTNET_TieredCompilation"] = "1";
+        start.Environment["DOTNET_TieredPGO"] = "0";
+        start.Environment["DOTNET_TC_QuickJitForLoops"] = "1";
+        start.Environment["HOME"] = directory;
+        start.Environment["TMPDIR"] = directory;
+        start.Environment["LANG"] = "ru_RU.UTF-8";
+        start.Environment["DOTNET_GCHeapHardLimit"] = "0x10000000";
+
+        using var process = Process.Start(start)!;
+        var stdoutBuilder = new StringBuilder();
+        var stderrBuilder = new StringBuilder();
+        async Task ReadLimited(StreamReader reader, StringBuilder builder, string kind)
+        {
+            var buffer = new char[4096];
+            while (true)
+            {
+                var read = await reader.ReadAsync(buffer, 0, buffer.Length);
+                if (read == 0) break;
+                string chunk;
+                lock (builder)
+                {
+                    var take = Math.Min(read, Math.Max(0, 64_000 - builder.Length));
+                    chunk = new string(buffer, 0, take);
+                    builder.Append(chunk);
+                }
+                if (chunk.Length > 0)
+                    await WriteEvent(new { type = kind, text = chunk });
+                if (builder.Length >= 64_000)
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                    break;
+                }
+            }
+        }
+        string Snapshot(StringBuilder builder)
+        {
+            lock (builder) return builder.ToString();
+        }
+        var stdinTask = Task.Run(async () =>
+        {
+            try { await process.StandardInput.WriteAsync(request.Stdin ?? ""); process.StandardInput.Close(); } catch { }
+        });
+        var stdoutTask = ReadLimited(process.StandardOutput, stdoutBuilder, "stdout");
+        var stderrTask = ReadLimited(process.StandardError, stderrBuilder, "stderr");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            await Task.WhenAny(Task.WhenAll(stdoutTask, stderrTask), Task.Delay(2000));
+            await WriteEvent(new { type = "final", result = new RunDto(Snapshot(stdoutBuilder), "Остановлено: слишком долго (15 секунд).", 124, (int)stopwatch.ElapsedMilliseconds, diagnostics) }); return;
+        }
+
+        await Task.WhenAny(Task.WhenAll(stdoutTask, stderrTask), Task.Delay(2000));
+        var stdout = Limit(Snapshot(stdoutBuilder));
+        var stderr = Limit(Snapshot(stderrBuilder));
+        var runResult = new RunDto(stdout, stderr, process.ExitCode, (int)stopwatch.ElapsedMilliseconds, diagnostics);
+        return Results.Ok(runResult);
+    }
+    finally
+    {
+        try { Directory.Delete(directory, recursive: true); } catch { }
+    }
+    }
+    catch (OperationCanceledException)
+    {
+        await WriteEvent(new { type = "final", result = new RunDto("", "Остановлено: общий дедлайн запуска (25 секунд).", 124, 25000, Array.Empty<DiagnosticDto>()) }); return;
     }
     finally { runSemaphore.Release(); }
 });

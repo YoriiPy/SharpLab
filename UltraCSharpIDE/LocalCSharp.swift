@@ -73,6 +73,7 @@ struct LocalMethod {
     let name: String
     let className: String?
     let parameters: [String]
+    var parameterTypes: [String] = []
     let body: String
 }
 
@@ -82,6 +83,8 @@ struct LocalClass {
     var fields: [String: String] = [:]
     var fieldInitializers: [String: String] = [:]
     var methods: [String: LocalMethod] = [:]
+    var overloads: [String: [LocalMethod]] = [:]
+    var staticFields: [String: String] = [:]
 }
 
 enum LocalCSharp {
@@ -745,6 +748,58 @@ enum LocalCSharp {
                     }
                 }
             }
+            // LOCAL012: unknown capitalized root before a dot, e.g.
+            // Consol.WriteLine — almost always a typo of a known type.
+            do {
+                var known: Set<String> = ["Console", "Math", "Convert", "String", "DateTime", "Random",
+                    "Environment", "Exception", "List", "Dictionary", "HashSet", "Queue", "Stack",
+                    "StringBuilder", "Task", "Vec3", "System", "int", "double", "long", "bool", "string", "char"]
+                known.formUnion(parseClasses(files).keys)
+                if let decl = try? NSRegularExpression(pattern: #"\b(?:var|int|double|float|bool|string|char|long|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\b"#) {
+                    for match in decl.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) {
+                        if let range = Range(match.range(at: 1), in: stripped) {
+                            known.insert(String(stripped[range]))
+                        }
+                    }
+                }
+                if let ns = try? NSRegularExpression(pattern: #"\bnamespace\s+([A-Za-z_][A-Za-z0-9_.]*)"#) {
+                    for match in ns.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) {
+                        if let range = Range(match.range(at: 1), in: stripped) {
+                            for part in String(stripped[range]).split(separator: ".") { known.insert(String(part)) }
+                        }
+                    }
+                }
+                if let rootRegex = try? NSRegularExpression(pattern: #"(?<![A-Za-z0-9_.])([A-Z][A-Za-z0-9_]*)\s*\."#) {
+                    var reported = Set<String>()
+                    for match in rootRegex.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) {
+                        guard let range = Range(match.range(at: 1), in: stripped) else { continue }
+                        let root = String(stripped[range])
+                        if known.contains(root) || reported.contains(root) { continue }
+                        reported.insert(root)
+                        let suggestion = known.filter { $0.hasPrefix(root) || root.hasPrefix($0) }.sorted().first
+                        let line = stripped[..<range.lowerBound].components(separatedBy: "\n").count
+                        result.append(DiagnosticItem(path: file.path, line: line, column: 1, severity: "Error",
+                            message: "Неизвестное имя \(root)." + (suggestion.map { " Может, ты хотел \($0)?" } ?? " Проверь написание или объявление."),
+                            code: "LOCAL012"))
+                    }
+                }
+                if let memberRegex = try? NSRegularExpression(pattern: #"\b(Console|Math|Convert)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)"#) {
+                    for match in memberRegex.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) {
+                        guard let ownerRange = Range(match.range(at: 1), in: stripped),
+                              let memberRange = Range(match.range(at: 2), in: stripped) else { continue }
+                        let owner = String(stripped[ownerRange])
+                        let member = String(stripped[memberRange])
+                        let knownMembers = (memberInfos[owner] ?? []).map { $0.name }
+                        if !knownMembers.contains(member) {
+                            let suggestion = knownMembers.first { $0.hasPrefix(member) || member.hasPrefix($0) }
+                            let line = stripped[..<memberRange.lowerBound].components(separatedBy: "\n").count
+                            result.append(DiagnosticItem(path: file.path, line: line, column: 1, severity: "Error",
+                                message: "У \(owner) нет члена \(member)." + (suggestion.map { " Может, ты хотел \($0)?" } ?? ""),
+                                code: "LOCAL012"))
+                        }
+                    }
+                }
+            }
             if !file.text.contains("Main") && (file.path == "Program.cs" || file.path.hasSuffix("/Program.cs")) {
                 result.append(DiagnosticItem(path: file.path, line: 1, column: 1, severity: "Warning", message: "Не найден метод Main", code: "LOCAL002"))
             }
@@ -911,6 +966,9 @@ enum LocalCSharp {
             ("Parse падает", "using System; class P{static void Main(){try{int.Parse(\"abc\");}catch{Console.WriteLine(\"FormatException\");}}}", "FormatException"),
             ("Vec3 учебный", "using System; class P{static void Main(){var a=new Vec3(3,4,0); var b=new Vec3(0,0,0); Console.WriteLine(a.Length); Console.WriteLine(Vec3.Distance(a,b)); var n=a.Normalized(); Console.WriteLine(n.x);}}", "5\n5\n0.6"),
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
+            ("Перегрузки по числу аргументов", "using System; class P{static int Plus(int a){return a+1;} static int Plus(int a,int b){return a+b;} static void Main(){Console.WriteLine(Plus(5)); Console.WriteLine(Plus(2,3));}}", "6\n5"),
+            ("Перегрузки по типу", "using System; class P{static string Show(int x){return \"int\";} static string Show(string x){return \"string\";} static void Main(){Console.WriteLine(Show(5)); Console.WriteLine(Show(\"hi\"));}}", "int\nstring"),
+            ("Static поле общее", "using System; class Counter{public static int Total=0; public Counter(){Total++;}} class P{static void Main(){var a=new Counter(); var b=new Counter(); Console.WriteLine(Counter.Total);}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
         var results = cases.map { name, code, expected in
@@ -958,6 +1016,8 @@ enum LocalCSharp {
         results.append(("VM короткое замыкание", shortCircuit.stdout == "False\nTrue\n" && shortCircuit.exitCode == 0, shortCircuit.stdout))
         let unsupported = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){#if DEBUG\nConsole.WriteLine(1);\n#endif\n}}")], stdin: "")
         results.append(("Неподдерживаемое не запускается локально", unsupported.exitCode != 0 && unsupported.stdout.isEmpty && unsupported.diagnostics.contains { $0.code == "LOCAL011" }, unsupported.stderr))
+        let unknownDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){Consol.WriteLine(1);}}")])
+        results.append(("Неизвестное имя LOCAL012", unknownDiagnostics.contains { $0.code == "LOCAL012" && $0.message.contains("Console") }, unknownDiagnostics.map { $0.message }.joined(separator: "; ")))
         return results
     }
 
@@ -973,10 +1033,10 @@ enum LocalCSharp {
         stopLock.lock(); stopRequested = false; stopLock.unlock()
     }
 
-    static func run(files: [SourcePayload], stdin: String) -> RunResult {
+    static func run(files: [SourcePayload], stdin: String, onOutput: ((String) -> Void)? = nil) -> RunResult {
         resetStop()
         let localDiagnostics = diagnostics(files: files)
-        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010"].contains($0.code ?? "") }
+        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010", "LOCAL012"].contains($0.code ?? "") }
         if !blocking.isEmpty {
             let message = blocking.map { "\($0.path):\($0.line) — \($0.message)" }.joined(separator: "\n")
             return RunResult(stdout: "", stderr: "Локальная компиляция остановлена, исправь ошибки:\n" + message, exitCode: 1, milliseconds: 0, diagnostics: localDiagnostics)
@@ -986,6 +1046,7 @@ enum LocalCSharp {
         }
         let started = Date()
         let interpreter = LocalInterpreter(files: files, stdin: stdin)
+        interpreter.onOutput = onOutput
         let output = interpreter.runMain()
         let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
         return RunResult(stdout: output.stdout, stderr: output.stderr, exitCode: output.exitCode, milliseconds: milliseconds, diagnostics: diagnostics(files: files))
@@ -1072,8 +1133,12 @@ enum LocalCSharp {
                 localClass.fields = parseFields(body)
                 localClass.fieldInitializers = parseFieldInitializers(body)
                 for method in parseMethods(body, className: name) {
-                    localClass.methods[method.name] = method
+                    if localClass.methods[method.name] == nil {
+                        localClass.methods[method.name] = method
+                    }
+                    localClass.overloads[method.name, default: []].append(method)
                 }
+                localClass.staticFields = parseStaticFields(body)
                 classes[name] = localClass
             }
         }
@@ -1093,10 +1158,18 @@ enum LocalCSharp {
             if blocked.contains(name) { continue }
             let brace = text.index(before: fullRange.upperBound)
             guard let body = balancedBody(in: text, openingBrace: brace) else { continue }
-            let params = String(text[paramsRange]).split(separator: ",").map { part in
+            let rawParams = String(text[paramsRange]).split(separator: ",").map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }.filter { !$0.isEmpty }
+            let params = rawParams.map { part in
                 part.split(separator: " ").last.map(String.init) ?? ""
             }.filter { !$0.isEmpty }
-            result.append(LocalMethod(name: name, className: className, parameters: params, body: body))
+            let paramTypes = rawParams.map { part -> String in
+                let pieces = part.split(separator: " ").map(String.init)
+                let cleaned = pieces.filter { !["ref", "out", "in", "params"].contains($0) }
+                return cleaned.count > 1 ? cleaned[cleaned.count - 2] : "var"
+            }
+            result.append(LocalMethod(name: name, className: className, parameters: params, parameterTypes: paramTypes, body: body))
         }
         return result
     }
@@ -1133,6 +1206,18 @@ enum LocalCSharp {
         guard let regex = try? NSRegularExpression(pattern: #"\b(?:public|private|protected|internal)?\s*(int|double|float|bool|string|char)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\{[^}]*\}|;|=)"#) else { return fields }
         let range = NSRange(body.startIndex..., in: body)
         for match in regex.matches(in: body, range: range) {
+            if let typeRange = Range(match.range(at: 1), in: body),
+               let nameRange = Range(match.range(at: 2), in: body) {
+                fields[String(body[nameRange])] = String(body[typeRange])
+            }
+        }
+        return fields
+    }
+
+    private static func parseStaticFields(_ body: String) -> [String: String] {
+        var fields: [String: String] = [:]
+        guard let regex = try? NSRegularExpression(pattern: #"\bstatic\s+(?:readonly\s+)?(int|double|float|bool|string|char|long)\s+([A-Za-z_][A-Za-z0-9_]*)"#) else { return fields }
+        for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
             if let typeRange = Range(match.range(at: 1), in: body),
                let nameRange = Range(match.range(at: 2), in: body) {
                 fields[String(body[nameRange])] = String(body[typeRange])
@@ -1281,6 +1366,7 @@ final class LocalInterpreter {
     private let files: [SourcePayload]
     private var inputLines: [String]
     private var output = ""
+    var onOutput: ((String) -> Void)?
     private var error = ""
     private var steps = 0
     private var callDepth = 0
@@ -1288,17 +1374,18 @@ final class LocalInterpreter {
     private var sleepBudgetMs = 2000
     private let startedAt = Date()
     private let classes: [String: LocalClass]
-    private let methods: [String: LocalMethod]
+    private let methods: [String: [LocalMethod]]
+    private var staticStorage: [String: [String: LocalValue]] = [:]
 
     init(files: [SourcePayload], stdin: String) {
         let files = files.map { SourcePayload(path: $0.path, text: LocalInterpreter.stripComments($0.text)) }
         self.files = files
         self.inputLines = stdin.components(separatedBy: "\n")
         self.classes = LocalCSharp.parseClasses(files)
-        var allMethods: [String: LocalMethod] = [:]
+        var allMethods: [String: [LocalMethod]] = [:]
         for file in files {
             for method in LocalCSharp.parseMethods(file.text, className: nil) {
-                allMethods[method.name] = method
+                allMethods[method.name, default: []].append(method)
             }
         }
         self.methods = allMethods
@@ -1335,7 +1422,7 @@ final class LocalInterpreter {
     }
 
     func runMain() -> (stdout: String, stderr: String, exitCode: Int) {
-        guard let main = methods["Main"] else {
+        guard let main = methods["Main"]?.first(where: { $0.parameters.isEmpty }) ?? methods["Main"]?.first else {
             // Top-level statements fallback: run the first file without using/class wrappers.
             if let first = files.first {
                 var env: [String: LocalValue] = [:]
@@ -1460,7 +1547,9 @@ final class LocalInterpreter {
                 value = expr.isEmpty ? "" : evaluate(expr, env: &env, thisObject: thisObject).text
             }
             if output.count < 64_000 {
-                output += String((value + (isLine ? "\n" : "")).prefix(64_000 - output.count))
+                let chunk = String((value + (isLine ? "\n" : "")).prefix(64_000 - output.count))
+                output += chunk
+                onOutput?(chunk)
             }
             return .normal
         }
@@ -1616,9 +1705,17 @@ final class LocalInterpreter {
             for instruction in program.instructions {
                 if case .loadVar(let name) = instruction {
                     if let value = env[name] {
+                        switch value {
+                        case .int, .double, .bool: break
+                        default: complete = false
+                        }
                         if abs(value.number) > 2_147_483_647 { complete = false }
                         variables[name] = value.number
                     } else if let field = thisObject?.fields[name] {
+                        switch field {
+                        case .int, .double, .bool: break
+                        default: complete = false
+                        }
                         if abs(field.number) > 2_147_483_647 { complete = false }
                         variables[name] = field.number
                     } else {
@@ -1991,8 +2088,8 @@ final class LocalInterpreter {
         var receiver = thisObject
         if name.contains(".") {
             let owner = String(name.split(separator: ".").first ?? "")
-            if method == nil, let staticMethod = classes[owner]?.methods[shortName] {
-                method = staticMethod
+            if method == nil, let candidates = classes[owner]?.overloads[shortName] {
+                method = pickOverload(candidates, arguments: arguments)
             }
             if let object = currentEnvValue(owner), case .object(let localObject) = object {
                 receiver = localObject
@@ -2000,13 +2097,16 @@ final class LocalInterpreter {
                 var visited = Set<String>()
                 while method == nil, let type = currentType, !visited.contains(type), let localClass = classes[type] {
                     visited.insert(type)
-                    method = localClass.methods[shortName]
+                    method = pickOverload(localClass.overloads[shortName] ?? [], arguments: arguments)
                     currentType = localClass.baseName
                 }
             }
         }
-        if method == nil { method = methods[shortName] }
-        guard let method else { return .null }
+        if method == nil { method = pickOverload(methods[shortName] ?? [], arguments: arguments) }
+        guard let method else {
+            pendingThrown = "Неизвестный метод \(name). Проверь написание: Console.WriteLine, Math.Max пишутся именно так."
+            return .null
+        }
         var localEnv: [String: LocalValue] = [:]
         for (index, parameter) in method.parameters.enumerated() {
             localEnv[parameter] = index < arguments.count ? arguments[index] : .null
@@ -2023,6 +2123,31 @@ final class LocalInterpreter {
         return .null
     }
 
+    private func pickOverload(_ candidates: [LocalMethod], arguments: [LocalValue]) -> LocalMethod? {
+        guard !candidates.isEmpty else { return nil }
+        let byCount = candidates.filter { $0.parameters.count == arguments.count }
+        let pool = byCount.isEmpty ? candidates : byCount
+        func typeScore(_ method: LocalMethod) -> Int {
+            var score = 0
+            for (index, argument) in arguments.enumerated() where index < method.parameterTypes.count {
+                let type = method.parameterTypes[index]
+                switch (type, argument) {
+                case ("int", .int), ("long", .int), ("double", .double), ("float", .double),
+                     ("string", .string), ("bool", .bool), ("char", .string):
+                    score += 2
+                case ("double", .int), ("float", .int), ("long", .double):
+                    score += 1
+                case ("var", _), ("object", _):
+                    score += 0
+                default:
+                    score -= 2
+                }
+            }
+            return score
+        }
+        return pool.max { typeScore($0) < typeScore($1) }
+    }
+
     private var envStack: [[String: LocalValue]] = []
     fileprivate func currentEnvValue(_ name: String) -> LocalValue? {
         envStack.last?[name]
@@ -2032,6 +2157,22 @@ final class LocalInterpreter {
 
     fileprivate var lastEnvUpdate: (String, LocalValue)?
     fileprivate func hasClass(_ name: String) -> Bool { classes[name] != nil }
+    fileprivate func staticValue(_ className: String, _ field: String) -> LocalValue? {
+        guard let localClass = classes[className], localClass.staticFields[field] != nil else { return nil }
+        if let stored = staticStorage[className]?[field] { return stored }
+        var value = defaultValue(localClass.staticFields[field] ?? "int")
+        if let initializer = localClass.fieldInitializers[field] {
+            var env: [String: LocalValue] = [:]
+            value = evaluate(initializer, env: &env, thisObject: nil)
+        }
+        staticStorage[className, default: [:]][field] = value
+        return value
+    }
+    fileprivate func setStaticValue(_ className: String, _ field: String, _ value: LocalValue) -> Bool {
+        guard classes[className]?.staticFields[field] != nil else { return false }
+        staticStorage[className, default: [:]][field] = value
+        return true
+    }
     fileprivate func classFieldDefault(_ className: String, _ field: String) -> LocalValue? {
         guard let localClass = classes[className], let type = localClass.fields[field] else { return nil }
         if let initializer = localClass.fieldInitializers[field] {
@@ -2067,7 +2208,7 @@ final class LocalInterpreter {
                 object.fields[field] = evaluate(initializer, env: &initEnv, thisObject: object)
             }
         }
-        if let constructor = classes[className]?.methods[className] {
+        if let constructor = pickOverload(classes[className]?.overloads[className] ?? [], arguments: arguments) {
             var localEnv: [String: LocalValue] = [:]
             for (index, parameter) in constructor.parameters.enumerated() {
                 localEnv[parameter] = index < arguments.count ? arguments[index] : .null
@@ -2102,10 +2243,17 @@ final class LocalInterpreter {
         }
         if clean.contains(".") {
             let parts = clean.split(separator: ".").map(String.init)
+            if parts.count == 2, setStaticValue(parts[0], parts[1], value) {
+                return
+            }
             if parts.count == 2, let stored = env[parts[0]], case .object(let object) = stored {
                 object.fields[parts[1]] = value
                 return
             }
+        }
+        if let thisObject, classes[thisObject.className]?.staticFields[clean] != nil, env[clean] == nil {
+            _ = setStaticValue(thisObject.className, clean, value)
+            return
         }
         if let thisObject, thisObject.fields[clean] != nil, env[clean] == nil {
             thisObject.fields[clean] = value
@@ -2742,6 +2890,9 @@ private struct ExpressionParser {
                     }
                     if parts[0] == "this", let thisObject {
                         return thisObject.fields[parts[1]] ?? .null
+                    }
+                    if let staticVal = interpreter.staticValue(parts[0], parts[1]) {
+                        return staticVal
                     }
                     if let stored = env[parts[0]], case .object(let object) = stored {
                         if object.className == "Vec3" && parts[1] == "Length" {

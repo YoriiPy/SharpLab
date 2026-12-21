@@ -61,6 +61,39 @@ struct BackendClient {
         try await post("api/run", body: RunRequest(files: files, stdin: stdin), timeout: 30)
     }
 
+    struct RunStreamEvent: Decodable {
+        let type: String
+        let text: String?
+        let result: RunResult?
+    }
+
+    func runStream(files: [SourcePayload], stdin: String, onChunk: @escaping (String) -> Void) async throws -> RunResult {
+        guard let url = URL(string: baseURL)?.appendingPathComponent("api/run/stream") else { throw BackendError.badURL }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        addToken(&request)
+        request.httpBody = try JSONEncoder().encode(RunRequest(files: files, stdin: stdin))
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw BackendError.server("Сервер вернул \(status)")
+        }
+        var finalResult: RunResult?
+        for try await line in bytes.lines {
+            guard let data = line.data(using: .utf8),
+                  let event = try? JSONDecoder().decode(RunStreamEvent.self, from: data) else { continue }
+            if event.type == "stdout" || event.type == "stderr", let text = event.text {
+                onChunk(text)
+            } else if event.type == "final" {
+                finalResult = event.result
+            }
+        }
+        guard let finalResult else { throw BackendError.server("Сервер не прислал результат запуска") }
+        return finalResult
+    }
+
     func pairStart() async throws -> PairStart {
         try await post("api/pair/start", body: [String: String]())
     }

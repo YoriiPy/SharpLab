@@ -1,5 +1,12 @@
 # SharpLab changelog
 
+## 8.11.0
+- Analysis off the main thread: local completions, signature help and diagnostics run detached with a generation guard, so typing never waits and stale results cannot overwrite fresh ones.
+- Keyboard: long-press and swipe alternates no longer double-insert the plain key on touch-up (letters, symbols, mode, backspace, space-pan); snippet keys land the cursor inside the snippet.
+- Local C#: method overloads resolved by argument count and type score, constructors included; static fields get real shared storage via Class.Field; unknown names and Console/Math/Convert member typos are LOCAL012 errors that block the run; unknown method calls throw instead of silently returning null; bytecode VM only takes int/double/bool variables.
+- Tutor quiz now has four answer choices with immediate right/wrong marking; LOCAL012 explained in plain Russian.
+- Streaming output: local runs stream chunks to the console as they print; backend adds POST /api/run/stream (NDJSON stdout/stderr chunks plus a final result) and the app consumes it live.
+
 ## 8.10.0
 - Completions: ?. opens the member list, unknown owners get an empty list instead of object methods, CamelCase matching (WL finds WriteLine), cap raised to 50.
 - Math.Round and Convert.ToInt32 use banker's rounding like C#; int.Parse/double.Parse/Convert from bad text throw FormatException instead of silently returning 0.

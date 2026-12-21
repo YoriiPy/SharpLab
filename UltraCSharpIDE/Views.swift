@@ -402,6 +402,7 @@ struct WorkspaceView: View {
     @State private var goLine = ""
     @State private var status = "Локальный редактор"
     @State private var analysisTask: Task<Void, Never>?
+    @State private var analysisGeneration = 0
     @State private var serverFailures = 0
     @State private var serverBackoffUntil = Date.distantPast
     @State private var locations: [LocationItem] = []
@@ -1530,19 +1531,35 @@ struct WorkspaceView: View {
     private func scheduleAnalysis() {
         dirty = true
         analysisTask?.cancel()
-        // Completions immediately; diagnostics, tutor history and autosave
-        // are debounced so a keystroke never waits for disk or full analysis.
+        analysisGeneration += 1
+        let generation = analysisGeneration
+        // Local analysis runs off the main thread; a keystroke never waits
+        // for completions, diagnostics, disk or network. Stale generations
+        // are dropped so fast typing cannot be overwritten by old results.
         if let current, current.isCode {
             let payloads = sourcePayloads(saveCurrentFirst: false)
-            completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
-            signatureHelp = LocalCSharp.signatureHelp(files: payloads, text: text, cursor: cursor)
+            let snapshotText = text
+            let snapshotCursor = cursor
+            let snapshotPath = current.relativePath
+            Task.detached(priority: .userInitiated) {
+                let localCompletions = LocalCSharp.completions(files: payloads, currentPath: snapshotPath, text: snapshotText, cursor: snapshotCursor)
+                let localSignature = LocalCSharp.signatureHelp(files: payloads, text: snapshotText, cursor: snapshotCursor)
+                await MainActor.run {
+                    guard generation == analysisGeneration, text == snapshotText, cursor == snapshotCursor else { return }
+                    completions = localCompletions
+                    signatureHelp = localSignature
+                }
+            }
         }
         analysisTask = Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, let current, current.isCode else { return }
             saveCurrent()
             let payloads = sourcePayloads(saveCurrentFirst: false)
-            diagnostics = LocalCSharp.diagnostics(files: payloads)
+            diagnostics = await Task.detached(priority: .utility) {
+                LocalCSharp.diagnostics(files: payloads)
+            }.value
+            guard !Task.isCancelled, generation == analysisGeneration else { return }
             TutorHistory.record(diagnostics: diagnostics)
             let digest = SHA256.hash(data: Data((payloads.map { $0.path + "\0" + $0.text }.joined(separator: "\0") + "|\(cursor)").utf8))
             let cacheKey = digest.map { String(format: "%02x", $0) }.joined()
@@ -1584,9 +1601,21 @@ struct WorkspaceView: View {
 
     private func updateLocalIntelliSense() {
         guard let current, current.isCode, store.settings.completionEnabled else { return }
+        analysisGeneration += 1
+        let generation = analysisGeneration
         let payloads = sourcePayloads(saveCurrentFirst: false)
-        completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
-        signatureHelp = LocalCSharp.signatureHelp(files: payloads, text: text, cursor: cursor)
+        let snapshotText = text
+        let snapshotCursor = cursor
+        let snapshotPath = current.relativePath
+        Task.detached(priority: .userInitiated) {
+            let localCompletions = LocalCSharp.completions(files: payloads, currentPath: snapshotPath, text: snapshotText, cursor: snapshotCursor)
+            let localSignature = LocalCSharp.signatureHelp(files: payloads, text: snapshotText, cursor: snapshotCursor)
+            await MainActor.run {
+                guard generation == analysisGeneration, text == snapshotText, cursor == snapshotCursor else { return }
+                completions = localCompletions
+                signatureHelp = localSignature
+            }
+        }
     }
 
     private func mergeCompletions(local: [CompletionItem], server: [CompletionItem]) -> [CompletionItem] {
@@ -1681,9 +1710,13 @@ struct WorkspaceView: View {
         }
         let unsupported = LocalCSharp.unsupportedLocalReason(files: payloads)
         if unsupported == nil {
-            console = "Запуск…"
+            console = ""
             let localResult = await Task.detached(priority: .userInitiated) {
-                LocalCSharp.run(files: payloads, stdin: stdin)
+                LocalCSharp.run(files: payloads, stdin: stdin) { chunk in
+                    Task { @MainActor in
+                        if console.count < 64_000 { console += chunk }
+                    }
+                }
             }.value
             if Task.isCancelled || localResult.stderr == "Остановлено пользователем" {
                 console = "Остановлено пользователем."
@@ -1697,10 +1730,14 @@ struct WorkspaceView: View {
             console = "Этот фрагмент на телефоне исполнить нельзя, сети нет."
             return
         }
-        console = "Запуск…"
+        console = ""
         let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
         do {
-            let result = try await client.run(files: payloads, stdin: stdin)
+            let result = try await client.runStream(files: payloads, stdin: stdin) { chunk in
+                Task { @MainActor in
+                    if console.count < 64_000 { console += chunk }
+                }
+            }
             showRunResult(result)
         } catch {
             if Task.isCancelled {
