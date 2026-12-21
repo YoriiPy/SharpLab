@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 8.13.0
+- Local C#: collection aliasing. var b = a for List/Dictionary/array now shares mutations (Add/Remove/Clear/index assignment) through alias groups; rebinding a name unlinks it, matching reference semantics for the common learning cases.
+
 ## 8.12.0
 - Video fixes: token highlight is applied after font/typing attributes so colors are no longer wiped to monochrome; custom keyboard frame follows the window in landscape; settings sliders stack vertically and the keyboard preview is clipped to its row; breadcrumbs show namespace > class > method without duplicating the file tab; tutor banner wraps to two lines; completion popup is compact (12 rows); ex.Message resolves in catch blocks.
 
