@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.1
-          name: SharpLab 3.0.1
-          body: "SharpLab latest — highlight via textStorage preserving scroll."
+          tag_name: v3.0.2
+          name: SharpLab 3.0.2
+          body: "SharpLab latest — Enter expands braces block."
           files: SharpLab.ipa

@@ -120,6 +120,15 @@ struct CodeEditor: UIViewRepresentable {
                 let before = ns.substring(to: range.location)
                 let lastLine = before.components(separatedBy: "\n").last ?? ""
                 let indent = String(lastLine.prefix { $0 == " " || $0 == "\t" })
+                let nextChar = range.location < ns.length ? ns.substring(with: NSRange(location: range.location, length: 1)) : ""
+                if lastLine.trimmingCharacters(in: .whitespaces).hasSuffix("{"), nextChar == "}" {
+                    textView.insertText("\n" + indent + "    \n" + indent)
+                    if let selected = textView.selectedTextRange,
+                       let position = textView.position(from: selected.start, offset: -(indent.count + 1)) {
+                        textView.selectedTextRange = textView.textRange(from: position, to: position)
+                    }
+                    return false
+                }
                 let extra = lastLine.trimmingCharacters(in: .whitespaces).hasSuffix("{") ? "    " : ""
                 textView.insertText("\n" + indent + extra)
                 return false
