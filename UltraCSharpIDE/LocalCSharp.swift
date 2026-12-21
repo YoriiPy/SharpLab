@@ -314,6 +314,7 @@ enum LocalCSharp {
             ("List Sort строки", "using System; using System.Collections.Generic; class P{static void Main(){var xs=new List<string>{\"b\",\"a\"}; xs.Sort(); Console.WriteLine(xs[0]);}}", "a"),
             ("bool.Parse", "using System; class P{static void Main(){Console.WriteLine(bool.Parse(\"True\"));}}", "True"),
             ("Байткод VM", "using System; class P{static void Main(){int x=6; Console.WriteLine((x+4)*3-5);}}", "25"),
+            ("VM сравнение", "using System; class P{static void Main(){int x=5; Console.WriteLine(x>3 && x<10);}}", "True"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
