@@ -278,7 +278,10 @@ struct SettingsView: View {
                 }
                 Section("Локальные тесты") {
                     Button("Запустить тесты интерпретатора") {
-                        selfTestResults = LocalCSharp.selfTests()
+                        Task {
+                            let results = await Task.detached(priority: .userInitiated) { LocalCSharp.selfTests() }.value
+                            await MainActor.run { selfTestResults = results }
+                        }
                     }
                     if !selfTestResults.isEmpty {
                         Text("Пройдено: \(selfTestResults.filter { $0.passed }.count) из \(selfTestResults.count)")
@@ -593,6 +596,7 @@ struct WorkspaceView: View {
     }
 
     private func editorStack(landscape: Bool) -> some View {
+        VStack(spacing: 0) {
         ZStack(alignment: .topLeading) {
             CodeEditor(
                 text: $text,
@@ -627,12 +631,14 @@ struct WorkspaceView: View {
             )
             lineNumbers
             errorStrip
-            intelliSenseOverlay(landscape: landscape)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        intelliSenseDock(landscape: landscape)
         }
     }
 
     @ViewBuilder
-    private func intelliSenseOverlay(landscape: Bool) -> some View {
+    private func intelliSenseDock(landscape: Bool) -> some View {
         if store.settings.completionEnabled && (!completions.isEmpty || signatureHelp != nil) {
             VStack(alignment: .leading, spacing: 6) {
                 if let signatureHelp {
@@ -656,8 +662,9 @@ struct WorkspaceView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(store.settings.theme.panel.color.opacity(0.6))
         }
     }
 
@@ -740,9 +747,9 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: landscape ? 108 : 144)
+            .frame(maxHeight: landscape ? 72 : 108)
         }
-        .frame(maxWidth: landscape ? 330 : 300, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.25)))
         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
@@ -889,8 +896,11 @@ struct WorkspaceView: View {
         let declarationPattern = #"^\s*(?:public|private|protected|internal|static|sealed|abstract|partial|\s)*(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)"#
         let methodPattern = #"^\s*(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)"#
         let propertyPattern = #"^\s*(?:public|private|protected|internal|static|\s)*(?:int|double|float|bool|string|char|long|[A-Z][A-Za-z0-9_<>]*)\s+([A-Z][A-Za-z0-9_]*)\s*\{\s*(?:get|set)"#
+        let declarationRegex = try? NSRegularExpression(pattern: declarationPattern)
+        let methodRegex = try? NSRegularExpression(pattern: methodPattern)
+        let propertyRegex = try? NSRegularExpression(pattern: propertyPattern)
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
-            if let regex = try? NSRegularExpression(pattern: declarationPattern),
+            if let regex = declarationRegex,
                let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                let kindRange = Range(match.range(at: 1), in: line),
                let nameRange = Range(match.range(at: 2), in: line) {
@@ -907,7 +917,7 @@ struct WorkspaceView: View {
                 result.append((String(line[nameRange]), index + 1, icon, kind))
                 continue
             }
-            if let regex = try? NSRegularExpression(pattern: methodPattern),
+            if let regex = methodRegex,
                let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                let nameRange = Range(match.range(at: 1), in: line) {
                 let name = String(line[nameRange])
@@ -916,7 +926,7 @@ struct WorkspaceView: View {
                     continue
                 }
             }
-            if let regex = try? NSRegularExpression(pattern: propertyPattern),
+            if let regex = propertyRegex,
                let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                let nameRange = Range(match.range(at: 1), in: line) {
                 result.append((String(line[nameRange]), index + 1, "p.square", "property"))
