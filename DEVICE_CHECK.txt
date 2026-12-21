@@ -1,0 +1,11 @@
+SharpLab device check (portrait + landscape, airplane mode + network)
+1. New project opens Program.cs, not csproj.
+2. Type namespace and class: no auto () appears.
+3. Console. shows WriteLine first; insert it, add ; from accent key, Run prints output.
+4. Remove ; Run shows error, no exit 0, no empty success.
+5. Landscape: at least 8 code lines with custom keyboard, no duplicate breadcrumbs, no yellow banner.
+6. Keyboard height setting changes editor height without gaps.
+7. Horror Ink theme: preview and editor match, ; key uses theme accent.
+8. Airplane mode: simple WriteLine still runs locally.
+9. Airplane mode with await: clear message, app stays alive.
+10. Kill app, reopen: same file, cursor line, text intact.

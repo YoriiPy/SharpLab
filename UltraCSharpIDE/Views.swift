@@ -627,7 +627,7 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: landscape ? 132 : 218)
+            .frame(maxHeight: landscape ? 132 : 192)
         }
         .frame(maxWidth: landscape ? 330 : 340, alignment: .leading)
         .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
@@ -685,7 +685,7 @@ struct WorkspaceView: View {
                 showConsole = true
                 Task { await run() }
             } label: {
-                Label(running ? "…" : "Run", systemImage: "play.fill")
+                Label(running ? "…" : "Пуск", systemImage: "play.fill")
                     .font(.subheadline.weight(.bold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -828,7 +828,7 @@ struct WorkspaceView: View {
     private var breadcrumbChain: [String] {
         var chain: [String] = []
         let excluded = Set([project.name, current?.name ?? "", (current?.name ?? "").replacingOccurrences(of: ".cs", with: "")])
-        for kind in ["namespace", "class", "method"] {
+        for kind in ["class", "method"] {
             if let symbol = outlineSymbols.last(where: { $0.kind == kind && $0.line <= currentLine }) {
                 let name = symbol.name.replacingOccurrences(of: "()", with: "")
                 if !excluded.contains(name) && !chain.contains(name) {
@@ -887,7 +887,7 @@ struct WorkspaceView: View {
             Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
                 .accessibilityLabel("Отменить")
             Button { runFromKeyboard() } label: {
-                Label(running ? "…" : "Run", systemImage: "play.fill")
+                Label(running ? "…" : "Пуск", systemImage: "play.fill")
                     .font(.caption.weight(.bold))
             }
             .buttonStyle(.borderedProminent)

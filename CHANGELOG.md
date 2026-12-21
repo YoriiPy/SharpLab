@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.3.0
+- Grok spec priorities: SharpLab Dark/Light and Horror Ink themes, keyboard heights to landscape ~150pt/portrait ~210pt presets, accent semicolon key, breadcrumbs file>type>method without namespace, 5-row IntelliSense popup, WriteLine ranked first after Console., Run renamed Пуск, DEVICE_CHECK.txt.
+
 ## 5.2.0
 - Landscape methods strip: horizontal class/method chips, tap jumps to line. Completion popup uses theme panel color.
 

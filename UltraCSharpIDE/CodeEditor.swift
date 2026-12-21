@@ -630,8 +630,8 @@ final class SharpKeyboardView: UIView {
     private let stack = UIStackView()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-    private var rowHeight: CGFloat { CGFloat((landscape ? 31.0 : 41.0) * scale) }
-    private var stripHeight: CGFloat { CGFloat((landscape ? 27.0 : 34.0) * scale) }
+    private var rowHeight: CGFloat { CGFloat((landscape ? 26.0 : 38.0) * scale) }
+    private var stripHeight: CGFloat { CGFloat((landscape ? 24.0 : 30.0) * scale) }
 
     init(theme: IDETheme, scale: Double, radius: Double, intensity: Double, animations: Bool, landscape: Bool,
          onInsert: @escaping (String) -> Void, onDelete: @escaping () -> Void, onDeleteWord: @escaping () -> Void,
@@ -648,7 +648,7 @@ final class SharpKeyboardView: UIView {
         self.onMove = onMove
         self.onHide = onHide
         self.onRun = onRun
-        let height = CGFloat((landscape ? 27.0 : 34.0) * scale) + CGFloat((landscape ? 31.0 : 41.0) * scale) * 4 + 37
+        let height = CGFloat((landscape ? 24.0 : 30.0) * scale) + CGFloat((landscape ? 26.0 : 38.0) * scale) * 4 + 37
         super.init(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: height))
         autoresizingMask = [.flexibleWidth]
         backgroundColor = theme.panel.mixed(with: theme.bg, amount: 0.35).ui
@@ -788,7 +788,7 @@ final class SharpKeyboardView: UIView {
 
     private func symbolStrip() -> UIStackView {
         let symbols: [(String, Kind, String)] = [
-            (";", .symbol, ";"), (".", .symbol, "."), (",", .symbol, ","),
+            (";", .accent, ";"), (".", .symbol, "."), (",", .symbol, ","),
             ("{ }", .bracket, "{}"), ("( )", .bracket, "()"), ("[ ]", .bracket, "[]"),
             ("=", .oper, "="), ("=>", .oper, "=>"), ("==", .oper, "=="), ("!=", .oper, "!="),
             ("&&", .oper, "&&"), ("||", .oper, "||"), ("!", .oper, "!"),

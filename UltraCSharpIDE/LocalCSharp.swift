@@ -474,6 +474,8 @@ enum LocalCSharp {
             else if name.hasPrefix(lowered) { value -= 50 }
             else if name.contains(lowered) { value -= 10 }
             else { value += 1000 }
+            let frequency: [String: Int] = ["writeline": -34, "write": -24, "readline": -18, "console": -28, "console.writeline": -34, "add": -12, "count": -10, "containskey": -10, "trygetvalue": -8]
+            if let frequent = frequency[name] { value += frequent }
             if name.hasSuffix("exception") && !lowered.contains("exception") && lowered.count < 4 { value += 90 }
             if candidate.display.count > 24 { value += 18 }
             switch candidate.kind {
