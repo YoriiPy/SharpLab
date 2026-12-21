@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.8.0
+- Pinch gesture in editor adjusts code font size 10-22pt and saves it.
+
 ## 5.7.0
 - Live keyboard preview in settings: real SharpKeyboardView, taps insert into preview line, theme and beauty settings apply.
 

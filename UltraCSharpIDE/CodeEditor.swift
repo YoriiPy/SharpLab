@@ -31,6 +31,7 @@ struct CodeEditor: UIViewRepresentable {
     var onRun: () -> Void = {}
     var onConsole: () -> Void = {}
     var landscape: Bool = false
+    var onFontSize: (Double) -> Void = { _ in }
     var onTextChanged: () -> Void
     var onCursorChanged: () -> Void = {}
     var onQuickInfo: (Int) -> Void = { _ in }
@@ -58,6 +59,9 @@ struct CodeEditor: UIViewRepresentable {
         longPress.minimumPressDuration = 0.55
         longPress.delegate = context.coordinator
         view.addGestureRecognizer(longPress)
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinched(_:)))
+        pinch.delegate = context.coordinator
+        view.addGestureRecognizer(pinch)
         view.text = text
         context.coordinator.highlight(view)
         return view
@@ -133,6 +137,17 @@ struct CodeEditor: UIViewRepresentable {
                 let offset = view.offset(from: view.beginningOfDocument, to: position)
                 parent.cursor = offset
                 parent.onQuickInfo(offset)
+            }
+        }
+
+        @objc func pinched(_ recognizer: UIPinchGestureRecognizer) {
+            guard recognizer.state == .ended || recognizer.state == .changed else { return }
+            if recognizer.scale > 1.18 {
+                parent.onFontSize(min(22, parent.fontSize + 1))
+                recognizer.scale = 1
+            } else if recognizer.scale < 0.85 {
+                parent.onFontSize(max(10, parent.fontSize - 1))
+                recognizer.scale = 1
             }
         }
 

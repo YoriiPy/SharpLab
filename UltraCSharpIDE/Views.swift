@@ -531,6 +531,7 @@ struct WorkspaceView: View {
                 onRun: { runFromKeyboard() },
                 onConsole: { consoleTab = 0; showConsole = true },
                 landscape: landscape,
+                onFontSize: { store.settings.fontSize = $0 },
                 onTextChanged: scheduleAnalysis,
                 onCursorChanged: updateLocalIntelliSense,
                 onQuickInfo: { offset in
