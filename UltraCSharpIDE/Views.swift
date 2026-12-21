@@ -898,6 +898,8 @@ struct WorkspaceView: View {
                 let result = try await client.analyze(files: payloads, path: current.relativePath, position: cursor)
                 diagnostics = result.diagnostics
                 completions = result.completions
+                if analyzeCache.count > 60 { analyzeCache.removeAll() }
+                analyzeCache[cacheKey] = (result.diagnostics, result.completions)
                 status = "Roslyn подключён • без JIT"
             } catch {
                 diagnostics = LocalCSharp.diagnostics(files: payloads)
