@@ -385,6 +385,9 @@ struct WorkspaceView: View {
     @State private var console = "Готово к запуску."
     @State private var stdin = ""
     @State private var running = false
+    @State private var dirty = false
+    @State private var fileCursors: [String: Int] = [:]
+    @Environment(\.scenePhase) private var scenePhase
     @State private var runTask: Task<Void, Never>?
     @State private var showFiles = false
     @State private var showConsole = false
@@ -531,8 +534,14 @@ struct WorkspaceView: View {
             restoreSession()
         }
         .onDisappear {
-            saveCurrent()
+            saveCurrent(force: true)
             saveSession()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background || phase == .inactive {
+                saveCurrent(force: true)
+                saveSession()
+            }
         }
         .alert("Переименовать символ", isPresented: $showingSymbolRename) {
             TextField("Новое имя", text: $symbolRename)
@@ -656,6 +665,10 @@ struct WorkspaceView: View {
                         HStack(spacing: 5) {
                             Image(systemName: file.isCode ? "doc.text" : "doc")
                             Text(file.name)
+                            if dirty && current == file {
+                                Circle().fill(Color.orange).frame(width: 6, height: 6)
+                                    .accessibilityLabel("Несохранённые изменения")
+                            }
                             if openFiles.count > 1 {
                                 Image(systemName: "xmark")
                                     .font(.caption2)
@@ -771,6 +784,7 @@ struct WorkspaceView: View {
             .frame(width: 34, alignment: .trailing)
             .offset(y: 12 - editorScrollY)
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var errorStrip: some View {
@@ -1398,7 +1412,8 @@ struct WorkspaceView: View {
     }
 
     private func open(_ file: ProjectFile, restoreCursor: Int = 0, restoreLine: Int? = nil, restoreColumn: Int? = nil) {
-        saveCurrent()
+        if let current { fileCursors[current.relativePath] = cursor }
+        saveCurrent(force: true)
         current = file
         if !openFiles.contains(file) { openFiles.append(file) }
         text = store.read(file, in: project)
@@ -1409,8 +1424,9 @@ struct WorkspaceView: View {
             let column = max(0, min(restoreColumn - 1, lines.indices.contains(lineIndex) ? (lines[lineIndex] as NSString).length : 0))
             cursor = before + column
         } else {
-            cursor = max(0, min(restoreCursor, (text as NSString).length))
+            cursor = max(0, min(restoreCursor != 0 ? restoreCursor : (fileCursors[file.relativePath] ?? 0), (text as NSString).length))
         }
+        dirty = false
         completions = []
         saveSession()
         scheduleAnalysis()
@@ -1487,9 +1503,11 @@ struct WorkspaceView: View {
         }
     }
 
-    private func saveCurrent() {
-        guard let current, store.settings.autoSave else { return }
+    private func saveCurrent(force: Bool = false) {
+        guard let current else { return }
+        guard force || store.settings.autoSave else { return }
         store.write(text, to: current, in: project)
+        dirty = false
     }
 
     private func sourcePayloads(saveCurrentFirst: Bool = true) -> [SourcePayload] {
@@ -1500,6 +1518,7 @@ struct WorkspaceView: View {
     }
 
     private func scheduleAnalysis() {
+        dirty = true
         analysisTask?.cancel()
         // Completions immediately; diagnostics, tutor history and autosave
         // are debounced so a keystroke never waits for disk or full analysis.

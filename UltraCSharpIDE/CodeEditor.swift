@@ -99,9 +99,10 @@ struct CodeEditor: UIViewRepresentable {
     func updateUIView(_ view: CodeTextView, context: Context) {
         context.coordinator.parent = self
         if view.text != text {
-            let selected = view.selectedRange
             view.text = text
-            view.selectedRange = NSRange(location: min(selected.location, (text as NSString).length), length: 0)
+            let location = max(0, min(cursor, (text as NSString).length))
+            view.selectedRange = NSRange(location: location, length: 0)
+            view.scrollRangeToVisible(view.selectedRange)
         }
         // Cached inside: recolors on theme/font/intensity change, skips otherwise.
         context.coordinator.highlight(view)
@@ -598,7 +599,7 @@ struct CodeEditor: UIViewRepresentable {
             // Token layers, broad first, specific later. Strings/comments last.
             let layers: [(String, UIColor, Bool)] = [
                 // punctuation
-                (#"[\{\}\(\)\[\];,\.]"#, col(theme.comment), false),
+                (#"[\{\}\(\)\[\];,\.]"#, col(theme.base.mixed(with: theme.bg, amount: 0.35)), false),
                 // operators
                 (#"\+\+|--|=>|==|!=|<=|>=|&&|\|\||\?\?|[+\-*/%=<>!&|?:]"#, col(theme.op), false),
                 // local variables / parameters (camelCase identifiers)
@@ -624,8 +625,6 @@ struct CodeEditor: UIViewRepresentable {
                 (#"'(\\.|[^'\\])'"#, col(theme.string), false),
                 // strings (incl. interpolated/verbatim prefixes)
                 (#"[$@]*\"([^\"\\]|\\.)*\""#, col(theme.string), false),
-                // interpolation holes inside strings
-                (#"\{[^{}]+\}"#, col(theme.method), true),
                 // preprocessor
                 (#"^\s*#(if|else|endif|region|endregion|define|undef|pragma|nullable).*$"#, col(theme.comment), false),
                 // comments last so nothing inside is recolored
@@ -808,9 +807,15 @@ final class SharpKeyboardView: UIView {
         return base.ui
     }
 
+    private var onAccent: UIColor {
+        let accent = theme.accent
+        let luminance = 0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b
+        return luminance > 0.45 ? .black : .white
+    }
+
     private func titleColor(_ kind: Kind) -> UIColor {
         switch kind {
-        case .accent: return theme.dark ? UIColor.black.withAlphaComponent(0.85) : .white
+        case .accent: return onAccent
         case .symbol: return theme.op.ui
         case .bracket: return theme.accent.ui
         case .oper: return theme.number.ui
@@ -902,13 +907,20 @@ final class SharpKeyboardView: UIView {
     }
 
     private func symbolStrip() -> UIStackView {
-        let symbols: [(String, Kind, String)] = [
+        // Portrait: 11 wide keys instead of 21 unreadable ones; operators
+        // live in the Код/Ещё layers. Landscape has room for all 21.
+        let symbols: [(String, Kind, String)] = landscape ? [
             (";", .accent, ";"), (".", .symbol, "."), (",", .symbol, ","),
             ("{ }", .bracket, "{}"), ("( )", .bracket, "()"), ("[ ]", .bracket, "[]"),
             ("=", .oper, "="), ("=>", .oper, "=>"), ("==", .oper, "=="), ("!=", .oper, "!="),
             ("&&", .oper, "&&"), ("||", .oper, "||"), ("!", .oper, "!"),
             ("+", .oper, "+"), ("-", .oper, "-"), ("*", .oper, "*"), ("/", .oper, "/"),
             ("_", .symbol, "_"), ("\"", .symbol, "\""), ("'", .symbol, "'"), (":", .symbol, ":")
+        ] : [
+            (";", .accent, ";"), (".", .symbol, "."), (",", .symbol, ","),
+            ("{ }", .bracket, "{}"), ("( )", .bracket, "()"), ("[ ]", .bracket, "[]"),
+            ("=", .oper, "="), ("_", .symbol, "_"), ("\"", .symbol, "\""),
+            (":", .symbol, ":"), ("=>", .oper, "=>")
         ]
         let swipeLabels: [String: String] = [";": "↵", "=": "==", "!": "!=", ".": "?.", "/": "//", "+": "++", "-": "--", "'": "\""]
         let keys = symbols.map { item in

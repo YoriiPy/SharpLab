@@ -896,6 +896,10 @@ enum LocalCSharp {
             ("char и Convert", "using System; class P{static void Main(){Console.WriteLine(char.IsDigit('7')); Console.WriteLine(char.ToUpper('a')); Console.WriteLine(Convert.ToInt64(\"42\") + 1);}}", "True\nA\n43"),
             ("double.NaN и Infinity", "using System; class P{static void Main(){Console.WriteLine(double.NaN); Console.WriteLine(double.PositiveInfinity); Console.WriteLine(double.MaxValue > 0);}}", "NaN\nInfinity\nTrue"),
             ("string.Empty", "using System; class P{static void Main(){string s=string.Empty; Console.WriteLine(s.Length);}}", "0"),
+            ("Целочисленное деление", "using System; class P{static void Main(){Console.WriteLine(5/2); Console.WriteLine(-5/2); Console.WriteLine(5%2);}}", "2\n-2\n1"),
+            ("null сравнение", "using System; class Player{} class P{static void Main(){var p=new Player(); Console.WriteLine(p==null); Console.WriteLine(p!=null);}}", "False\nTrue"),
+            ("Короткое замыкание интерпретатор", "using System; class P{static bool Boom(){Console.WriteLine(\"boom\"); return true;} static void Main(){Console.WriteLine(false && Boom()); Console.WriteLine(true || Boom()); Console.WriteLine(true ? 1 : Boom() ? 2 : 3);}}", "False\nTrue\n1"),
+            ("Throw через метод", "using System; class P{static void Boom(){throw new Exception(\"x\");} static void Main(){try{Boom();}catch{Console.WriteLine(\"поймал\");}}}", "поймал"),
             ("Vec3 учебный", "using System; class P{static void Main(){var a=new Vec3(3,4,0); var b=new Vec3(0,0,0); Console.WriteLine(a.Length); Console.WriteLine(Vec3.Distance(a,b)); var n=a.Normalized(); Console.WriteLine(n.x);}}", "5\n5\n0.6"),
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
@@ -1270,6 +1274,10 @@ final class LocalInterpreter {
     private var output = ""
     private var error = ""
     private var steps = 0
+    private var callDepth = 0
+    private var pendingThrown: String?
+    private var sleepBudgetMs = 2000
+    private let startedAt = Date()
     private let classes: [String: LocalClass]
     private let methods: [String: LocalMethod]
 
@@ -1322,13 +1330,15 @@ final class LocalInterpreter {
             // Top-level statements fallback: run the first file without using/class wrappers.
             if let first = files.first {
                 var env: [String: LocalValue] = [:]
-                _ = execute(body: first.text, env: &env, thisObject: nil)
+                let flow = execute(body: first.text, env: &env, thisObject: nil)
+                if case .thrown(let message) = flow, error.isEmpty { error = message }
                 return (output, error, error.isEmpty ? 0 : 1)
             }
             return ("", "Не найден метод Main", 1)
         }
         var env: [String: LocalValue] = [:]
-        _ = execute(body: main.body, env: &env, thisObject: nil)
+        let flow = execute(body: main.body, env: &env, thisObject: nil)
+        if case .thrown(let message) = flow, error.isEmpty { error = message }
         return (output, error, error.isEmpty ? 0 : 1)
     }
 
@@ -1346,7 +1356,15 @@ final class LocalInterpreter {
                 error = "Локальный запуск остановлен: слишком много шагов"
                 return .returned(.null)
             }
+            if steps % 1000 == 0 && Date().timeIntervalSince(startedAt) > 5 {
+                error = "Локальный запуск остановлен: дольше 5 секунд"
+                return .returned(.null)
+            }
             let flow = execute(statement: statement, env: &env, thisObject: thisObject)
+            if let pendingThrown {
+                self.pendingThrown = nil
+                return .thrown(pendingThrown)
+            }
             if case .normal = flow { continue }
             return flow
         }
@@ -1412,6 +1430,7 @@ final class LocalInterpreter {
                 let flow = execute(body: block, env: &env, thisObject: thisObject)
                 if case .breakLoop = flow { break }
                 if case .returned = flow { return flow }
+                if case .thrown = flow { return flow }
             }
             return .normal
         }
@@ -1431,7 +1450,9 @@ final class LocalInterpreter {
             } else {
                 value = expr.isEmpty ? "" : evaluate(expr, env: &env, thisObject: thisObject).text
             }
-            output += value + (isLine ? "\n" : "")
+            if output.count < 64_000 {
+                output += String((value + (isLine ? "\n" : "")).prefix(64_000 - output.count))
+            }
             return .normal
         }
         if let declaration = parseDeclaration(trimmed) {
@@ -1526,7 +1547,9 @@ final class LocalInterpreter {
         if let finallyRange = statement.range(of: "finally") {
             let finallyPart = String(statement[finallyRange.lowerBound...])
             if let finallyBlock = blockBody(finallyPart) {
-                _ = execute(body: finallyBlock, env: &env, thisObject: thisObject)
+                let finallyFlow = execute(body: finallyBlock, env: &env, thisObject: thisObject)
+                if case .thrown = finallyFlow { flow = finallyFlow }
+                if case .returned = finallyFlow { flow = finallyFlow }
             }
         }
         return flow
@@ -1566,6 +1589,7 @@ final class LocalInterpreter {
             let flow = execute(body: block, env: &env, thisObject: thisObject)
             if case .breakLoop = flow { break }
             if case .returned = flow { return flow }
+            if case .thrown = flow { return flow }
             _ = execute(statement: parts[2], env: &env, thisObject: thisObject)
         }
         return .normal
@@ -1576,14 +1600,17 @@ final class LocalInterpreter {
         // Automatic mode choice: supported subset runs locally in the VM,
         // everything else falls through to the interpreter or server Roslyn.
         if !expression.contains("\""), !expression.contains("."), !expression.contains("?"),
+           !expression.contains("/"), !expression.contains("%"),
            let program = BytecodeCompiler.compile(expression) {
             var variables: [String: Double] = [:]
             var complete = true
             for instruction in program.instructions {
                 if case .loadVar(let name) = instruction {
                     if let value = env[name] {
+                        if abs(value.number) > 2_147_483_647 { complete = false }
                         variables[name] = value.number
                     } else if let field = thisObject?.fields[name] {
+                        if abs(field.number) > 2_147_483_647 { complete = false }
                         variables[name] = field.number
                     } else {
                         complete = false
@@ -1655,7 +1682,8 @@ final class LocalInterpreter {
             return .string(UUID().uuidString.lowercased())
         }
         if name == "Task.Delay" || name == "Thread.Sleep" {
-            let milliseconds = min(2000, max(0, safeClampedInt(arguments.first?.number ?? 0)))
+            let milliseconds = min(sleepBudgetMs, max(0, safeClampedInt(arguments.first?.number ?? 0)))
+            sleepBudgetMs -= milliseconds
             if milliseconds > 0 { Thread.sleep(forTimeInterval: Double(milliseconds) / 1000) }
             return .null
         }
@@ -1957,8 +1985,15 @@ final class LocalInterpreter {
         for (index, parameter) in method.parameters.enumerated() {
             localEnv[parameter] = index < arguments.count ? arguments[index] : .null
         }
+        if callDepth >= 256 {
+            pendingThrown = "Слишком глубокая рекурсия (256 вызовов)"
+            return .null
+        }
+        callDepth += 1
         let flow = execute(body: method.body, env: &localEnv, thisObject: receiver)
+        callDepth -= 1
         if case .returned(let value) = flow { return value }
+        if case .thrown(let message) = flow { pendingThrown = message }
         return .null
     }
 
@@ -2295,25 +2330,65 @@ private struct ExpressionParser {
             }
         }
         if match("??") {
-            let fallback = parseExpression()
-            if case .null = condition { return fallback }
-            if case .string(let value) = condition, value.isEmpty { return fallback }
+            let isNull: Bool
+            if case .null = condition { isNull = true }
+            else if case .string(let value) = condition, value.isEmpty { isNull = true }
+            else { isNull = false }
+            if isNull { return parseExpression() }
+            skipExpression(stopAtColon: false)
             return condition
         }
         if match("?") {
-            let whenTrue = parseExpression()
+            if condition.truthy {
+                let whenTrue = parseExpression()
+                _ = match(":")
+                skipExpression(stopAtColon: false)
+                return whenTrue
+            }
+            skipExpression(stopAtColon: true)
             _ = match(":")
-            let whenFalse = parseExpression()
-            return condition.truthy ? whenTrue : whenFalse
+            return parseExpression()
         }
         return condition
+    }
+
+    // Skips an unevaluated branch: balances brackets and strings, stops
+    // before a top-level ||, &&, comma, closing bracket or colon.
+    private mutating func skipExpression(stopAtColon: Bool) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        while position < chars.count {
+            let char = chars[position]
+            if inString {
+                if escaped { escaped = false }
+                else if char == "\\" { escaped = true }
+                else if char == "\"" { inString = false }
+                position += 1
+                continue
+            }
+            if char == "\"" { inString = true; position += 1; continue }
+            if depth == 0 {
+                if stopAtColon && char == ":" { return }
+                if char == "," || char == ")" || char == "]" || char == "}" || char == ";" { return }
+                if char == "|" && position + 1 < chars.count && chars[position + 1] == "|" { return }
+                if char == "&" && position + 1 < chars.count && chars[position + 1] == "&" { return }
+            }
+            if char == "(" || char == "[" || char == "{" { depth += 1 }
+            if char == ")" || char == "]" || char == "}" { depth -= 1 }
+            position += 1
+        }
     }
 
     private mutating func parseOr() -> LocalValue {
         var left = parseAnd()
         while match("||") {
-            let right = parseAnd()
-            left = .bool(left.truthy || right.truthy)
+            if left.truthy {
+                skipExpression(stopAtColon: false)
+                left = .bool(true)
+            } else {
+                left = .bool(parseAnd().truthy)
+            }
         }
         return left
     }
@@ -2321,8 +2396,12 @@ private struct ExpressionParser {
     private mutating func parseAnd() -> LocalValue {
         var left = parseComparison()
         while match("&&") {
-            let right = parseComparison()
-            left = .bool(left.truthy && right.truthy)
+            if !left.truthy {
+                skipExpression(stopAtColon: false)
+                left = .bool(false)
+            } else {
+                left = .bool(parseComparison().truthy)
+            }
         }
         return left
     }
@@ -2356,9 +2435,9 @@ private struct ExpressionParser {
             if match("+") {
                 let right = parseMultiply()
                 if case .string = left {
-                    left = .string(left.text + right.text)
+                    left = .string(String((left.text + right.text).prefix(1_000_000)))
                 } else if case .string = right {
-                    left = .string(left.text + right.text)
+                    left = .string(String((left.text + right.text).prefix(1_000_000)))
                 } else if isDouble(left) || isDouble(right) {
                     left = .double(left.number + right.number)
                 } else {
@@ -2521,7 +2600,7 @@ private struct ExpressionParser {
                     position += 1
                     var size = 0
                     if position < chars.count && chars[position] != "]" {
-                        size = min(1_000_000, max(0, safeClampedInt(parseExpression().number)))
+                        size = min(100_000, max(0, safeClampedInt(parseExpression().number)))
                     }
                     _ = match("]")
                     if position < chars.count && chars[position] == "{" { return parsePrimary() }
@@ -2831,6 +2910,15 @@ private struct ExpressionParser {
     }
 
     private func equal(_ left: LocalValue, _ right: LocalValue) -> Bool {
+        switch (left, right) {
+        case (.null, .null): return true
+        case (.null, _), (_, .null): return false
+        case (.object(let a), .object(let b)): return a === b
+        case (.object, _), (_, .object): return false
+        case (.array(let a), .array(let b)): return a.count == b.count && zip(a, b).allSatisfy { equal($0, $1) }
+        case (.dictionary(let a), .dictionary(let b)): return a.count == b.count && a.allSatisfy { pair in b[pair.key].map { equal(pair.value, $0) } ?? false }
+        default: break
+        }
         if case .string = left { return left.text == right.text }
         if case .string = right { return left.text == right.text }
         if case .bool = left { return left.truthy == right.truthy }

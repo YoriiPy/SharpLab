@@ -1,5 +1,12 @@
 # SharpLab changelog
 
+## 8.9.0
+- Audit P0 local C#: recursion depth limit 256, exception propagation through methods/loops/finally and uncaught throw exit code, identity equality so player == null works, true short-circuit for &&, ||, ?: and ?? in the interpreter.
+- Bytecode fast path no longer handles division/remainder or large values, so 5/2 is integer 2; output capped at 64K, strings at 1M, arrays at 100K, total Sleep budget 2 seconds, local wall-clock deadline 5 seconds.
+- Portrait symbol strip is 11 wide keys instead of 21; operators live in Код/Ещё layers. Landscape keeps all 21.
+- Dirty indicator on the tab, forced save on file switch/disappear/background even with autosave off, per-file cursor, session saved on scenePhase background, restored cursor applied and scrolled into view.
+- Highlight interpolation layer no longer recolors plain blocks, punctuation uses a muted base color, accent key text color is chosen by luminance contrast, line-number gutter is hidden from VoiceOver.
+
 ## 8.8.0
 - Backend analyze cache is LRU with 200 entries instead of clearing everything.
 - Backend warmup also emits the template program and seeds the run DLL cache.
