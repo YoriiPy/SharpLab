@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.4.4
+- Split TutorView patterns/dictionary sections to avoid Swift type-check timeouts.
+
 ## 3.4.3
 - Fix Swift compiler type-check timeout in WorkspaceView body by splitting editor stack, tutor hint and IntelliSense overlay into subviews.
 

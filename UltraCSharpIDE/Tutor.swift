@@ -377,33 +377,8 @@ struct TutorView: View {
                     Text("Выполнено мини-задач: \(done.count) из \(TutorAI.tasks.count)")
                         .font(.subheadline.weight(.semibold))
                 }
-                Section("Паттерны для твоей игры") {
-                    ForEach(TutorAI.patterns, id: \.name) { pattern in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(pattern.name).font(.headline)
-                            Text(pattern.idea).font(.footnote)
-                            Text("Подумай: \(pattern.question)").font(.footnote).foregroundStyle(.blue)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-                Section("Словарь C#") {
-                    TextField("Поиск: класс, цикл, List...", text: $search)
-                        .autocorrectionDisabled()
-                    ForEach(TutorAI.knowledge.filter {
-                        search.isEmpty || $0.term.localizedCaseInsensitiveContains(search) || $0.explanation.localizedCaseInsensitiveContains(search)
-                    }, id: \.term) { item in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.term).font(.headline)
-                            Text(item.signature).font(.caption.monospaced()).foregroundStyle(.green)
-                            Text(item.explanation).font(.footnote)
-                            Text("Пример: \(item.example)").font(.caption.monospaced()).foregroundStyle(.secondary)
-                            Text("Частая ошибка: \(item.mistake)").font(.footnote).foregroundStyle(.orange)
-                            Text("Подумай: \(item.question)").font(.footnote).foregroundStyle(.blue)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
+                patternsSection
+                dictionarySection
             }
             .navigationTitle("Учебный ИИ")
             .toolbar {
@@ -412,6 +387,38 @@ struct TutorView: View {
                 }
             }
         }
+    }
+    private var patternsSection: some View {
+            Section("Паттерны для твоей игры") {
+                ForEach(TutorAI.patterns, id: \.name) { pattern in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(pattern.name).font(.headline)
+                        Text(pattern.idea).font(.footnote)
+                        Text("Подумай: \(pattern.question)").font(.footnote).foregroundStyle(.blue)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+    }
+
+    private var dictionarySection: some View {
+            Section("Словарь C#") {
+                TextField("Поиск: класс, цикл, List...", text: $search)
+                    .autocorrectionDisabled()
+                ForEach(TutorAI.knowledge.filter {
+                    search.isEmpty || $0.term.localizedCaseInsensitiveContains(search) || $0.explanation.localizedCaseInsensitiveContains(search)
+                }, id: \.term) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.term).font(.headline)
+                        Text(item.signature).font(.caption.monospaced()).foregroundStyle(.green)
+                        Text(item.explanation).font(.footnote)
+                        Text("Пример: \(item.example)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("Частая ошибка: \(item.mistake)").font(.footnote).foregroundStyle(.orange)
+                        Text("Подумай: \(item.question)").font(.footnote).foregroundStyle(.blue)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
     }
 }
 
