@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.6.0
+- Editor highlight cache: cursor moves inside a line no longer rerun all token regexes; theme/font/intensity changes now recolor immediately without editing text.
+
 ## 6.5.0
 - Tutor quiz self-check: Знал/Не знал buttons, persistent stats, next question picked by weakest area. Backend health version synced to 6.5.0.
 

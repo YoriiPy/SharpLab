@@ -73,8 +73,9 @@ struct CodeEditor: UIViewRepresentable {
             let selected = view.selectedRange
             view.text = text
             view.selectedRange = NSRange(location: min(selected.location, (text as NSString).length), length: 0)
-            context.coordinator.highlight(view)
         }
+        // Cached inside: recolors on theme/font/intensity change, skips otherwise.
+        context.coordinator.highlight(view)
         view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         view.backgroundColor = theme.bg.ui
         view.textColor = theme.base.ui
@@ -96,6 +97,7 @@ struct CodeEditor: UIViewRepresentable {
         weak var textView: UITextView?
         private var keyboardSignature = ""
         private var highlightWork: DispatchWorkItem?
+        private var lastHighlightKey = ""
         private static var regexCache: [String: NSRegularExpression] = [:]
         init(_ parent: CodeEditor) { self.parent = parent }
 
@@ -543,6 +545,12 @@ struct CodeEditor: UIViewRepresentable {
                 ]
             )
             let ns = view.text as NSString
+            let cursorForKey = min(selected.location, ns.length)
+            let lineForKey = ns.length == 0 ? 0 : ns.lineRange(for: NSRange(location: cursorForKey, length: 0)).location
+            let bracketContext = cursorForKey > 0 && "()[]{}".contains(ns.substring(with: NSRange(location: cursorForKey - 1, length: 1))) ? cursorForKey : -1
+            let highlightKey = "\(view.text.hashValue)|\(parent.fontSize)|\(parent.theme.name)|\(parent.intensity)|\(lineForKey)|\(bracketContext)|\(parent.errorRanges)"
+            if highlightKey == lastHighlightKey { return }
+            lastHighlightKey = highlightKey
             if ns.length > 200_000 {
                 view.attributedText = attributed
                 view.selectedRange = selected
