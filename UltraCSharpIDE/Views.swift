@@ -429,7 +429,7 @@ struct WorkspaceView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let landscape = geometry.size.width > geometry.size.height
+            let landscape = geometry.size.width > geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
             VStack(spacing: 0) {
                 if landscape {
                     if !focusMode { compactTopBar }
@@ -461,7 +461,7 @@ struct WorkspaceView: View {
             }
             .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
         }
-        .navigationTitle(current?.name ?? project.name)
+        .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -566,7 +566,7 @@ struct WorkspaceView: View {
                 Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).font(.caption)
                 Text(TutorAI.explain(diagnostic: firstError))
                     .font(.caption2)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 2)
                 Button { showTutor = true } label: {
@@ -814,7 +814,7 @@ struct WorkspaceView: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button {
                 if running { stopRun() } else {
                     saveCurrent()
@@ -834,13 +834,11 @@ struct WorkspaceView: View {
             .accessibilityLabel(running ? "Остановить программу" : "Запустить программу")
 
             Button { consoleTab = 0; showConsole = true } label: {
-                Label("Консоль", systemImage: "terminal")
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                Image(systemName: "terminal")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .accessibilityLabel("Консоль")
 
             Button { consoleTab = 1; showConsole = true } label: {
                 Text("✕\(diagnostics.filter { $0.severity == "Error" }.count) ⚠\(diagnostics.filter { $0.severity != "Error" }.count)")
@@ -859,14 +857,6 @@ struct WorkspaceView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .accessibilityLabel("Структура файла")
-
-            Button { showTutor = true } label: {
-                Image(systemName: "brain.head.profile")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .tint(.green)
-            .accessibilityLabel("Учебный ИИ")
 
             Spacer(minLength: 2)
             Text("Ln \(currentLine):\(currentColumn)")
@@ -891,7 +881,7 @@ struct WorkspaceView: View {
         let ns = text as NSString
         let safe = max(0, min(cursor, ns.length))
         let before = ns.substring(to: safe)
-        return (before.components(separatedBy: "\n").last as NSString?)?.length ?? 0
+        return ((before.components(separatedBy: "\n").last as NSString?)?.length ?? 0) + 1
     }
 
     private var outlineSymbols: [(name: String, line: Int, icon: String, kind: String)] {
@@ -935,7 +925,9 @@ struct WorkspaceView: View {
         return result
     }
 
+    @ViewBuilder
     private var breadcrumbBar: some View {
+        if !breadcrumbChain.isEmpty {
         Button { showOutline = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "doc.text.fill").foregroundStyle(store.settings.theme.accent.color).font(.caption2)
@@ -954,11 +946,12 @@ struct WorkspaceView: View {
         }
         .buttonStyle(.plain)
         .background(Color.secondary.opacity(0.08))
+        }
     }
 
     private var breadcrumbChain: [String] {
         var chain: [String] = []
-        let excluded = Set([project.name, current?.name ?? "", (current?.name ?? "").replacingOccurrences(of: ".cs", with: "")])
+        let excluded = Set([project.name])
         for kind in ["namespace", "class", "method"] {
             if let symbol = outlineSymbols.last(where: { $0.kind == kind && $0.line <= currentLine }) {
                 let name = symbol.name.replacingOccurrences(of: "()", with: "")

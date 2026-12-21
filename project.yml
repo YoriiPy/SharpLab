@@ -15,7 +15,7 @@ targets:
       path: UltraCSharpIDE/Info.plist
       properties:
         CFBundleDisplayName: SharpLab
-        UILaunchStoryboardName: ""
+        UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -32,8 +32,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gasan.ultracsharpide
-        MARKETING_VERSION: "8.13.0"
-        CURRENT_PROJECT_VERSION: "155"
+        MARKETING_VERSION: "8.14.0"
+        CURRENT_PROJECT_VERSION: "156"
         ARCHS: arm64
         VALID_ARCHS: arm64
         SWIFT_VERSION: "5.9"

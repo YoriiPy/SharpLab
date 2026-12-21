@@ -31,6 +31,7 @@ enum LocalValue {
         case .bool(let value): return value ? "True" : "False"
         case .string(let value): return value
         case .object(let value):
+            if let message = value.fields["Message"] { return message.text }
             if value.className == "Vec3" {
                 return "Vec3(\(value.fields["x"]?.text ?? "0"), \(value.fields["y"]?.text ?? "0"), \(value.fields["z"]?.text ?? "0"))"
             }
@@ -648,11 +649,20 @@ enum LocalCSharp {
             for (index, rawLine) in stripped.components(separatedBy: "\n").enumerated() {
                 let lineNumber = index + 1
                 let line = rawLine.trimmingCharacters(in: .whitespaces)
-                if let regex = badDeclaration,
-                   let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-                   let keywordRange = Range(match.range(at: 1), in: line),
-                   let nameRange = Range(match.range(at: 2), in: line) {
-                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.distance(from: line.startIndex, to: nameRange.lowerBound) + 1), severity: "Error", message: "После \(line[keywordRange]) \(line[nameRange]) не нужны скобки (): правильно — \(line[keywordRange]) \(line[nameRange]) {", code: "LOCAL004"))
+                if let regex = badDeclaration {
+                    let matches = regex.matches(in: line, range: NSRange(line.startIndex..., in: line))
+                    if !matches.isEmpty {
+                        for match in matches {
+                            guard let keywordRange = Range(match.range(at: 1), in: line),
+                                  let nameRange = Range(match.range(at: 2), in: line) else { continue }
+                            result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.distance(from: line.startIndex, to: nameRange.lowerBound) + 1), severity: "Error", message: "После \(line[keywordRange]) \(line[nameRange]) не нужны скобки (): правильно — \(line[keywordRange]) \(line[nameRange]) {", code: "LOCAL004"))
+                        }
+                        continue
+                    }
+                }
+                // LOCAL003 compact: Console.Write("x") } on one line.
+                if line.range(of: #"(Console\.\w+\s*\(.*\)|return\s+[^;{}]+|throw\s+[^;{}]+)\s*\}"#, options: .regularExpression) != nil {
+                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.count), severity: "Error", message: "Не хватает точки с запятой ; в конце оператора", code: "LOCAL003"))
                     continue
                 }
                 // LOCAL006: assignment inside a condition is almost always
@@ -1647,6 +1657,12 @@ final class LocalInterpreter {
                 if let catchBlock = blockBody(catchPart) {
                     env["ex"] = .string(message)
                     env["e"] = .string(message)
+                    if let open = catchPart.firstIndex(of: "("), let close = catchPart.firstIndex(of: ")"), open < close {
+                        let inside = String(catchPart[catchPart.index(after: open)..<close])
+                        if let name = inside.split(separator: " ").last.map(String.init), !name.isEmpty {
+                            env[name] = .string(message)
+                        }
+                    }
                     flow = execute(body: catchBlock, env: &env, thisObject: thisObject)
                 }
             } else {
@@ -1708,6 +1724,10 @@ final class LocalInterpreter {
         // Bytecode VM fast path for simple numeric/bool expressions.
         // Automatic mode choice: supported subset runs locally in the VM,
         // everything else falls through to the interpreter or server Roslyn.
+        let trimmedExpression = expression.trimmingCharacters(in: .whitespaces)
+        if trimmedExpression == "true" || trimmedExpression == "false" {
+            return .bool(trimmedExpression == "true")
+        }
         if !expression.contains("\""), !expression.contains("."), !expression.contains("?"),
            !expression.contains("/"), !expression.contains("%"),
            let program = BytecodeCompiler.compile(expression) {
@@ -1717,14 +1737,14 @@ final class LocalInterpreter {
                 if case .loadVar(let name) = instruction {
                     if let value = env[name] {
                         switch value {
-                        case .int, .double, .bool: break
+                        case .int, .double: break
                         default: complete = false
                         }
                         if abs(value.number) > 2_147_483_647 { complete = false }
                         variables[name] = value.number
                     } else if let field = thisObject?.fields[name] {
                         switch field {
-                        case .int, .double, .bool: break
+                        case .int, .double: break
                         default: complete = false
                         }
                         if abs(field.number) > 2_147_483_647 { complete = false }
@@ -1748,43 +1768,45 @@ final class LocalInterpreter {
         }
         // dictionary.TryGetValue(key, out var value)
         if expression.contains("TryGetValue") {
-            let pattern = #"([A-Za-z_][A-Za-z0-9_]*)\.TryGetValue\(\s*(.+),\s*out\s+(?:var\s+|[A-Za-z_][A-Za-z0-9_<>]*\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)"#
+            let pattern = #"^\s*(!)?\s*([A-Za-z_][A-Za-z0-9_]*)\.TryGetValue\(\s*(.+?),\s*out\s+(?:var\s+|[A-Za-z_][A-Za-z0-9_<>]*\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$"#
             if let regex = try? NSRegularExpression(pattern: pattern),
                let match = regex.firstMatch(in: expression, range: NSRange(expression.startIndex..., in: expression)),
-               let dictRange = Range(match.range(at: 1), in: expression),
-               let keyRange = Range(match.range(at: 2), in: expression),
-               let nameRange = Range(match.range(at: 3), in: expression) {
+               let dictRange = Range(match.range(at: 2), in: expression),
+               let keyRange = Range(match.range(at: 3), in: expression),
+               let nameRange = Range(match.range(at: 4), in: expression) {
+                let negated = match.range(at: 1).location != NSNotFound
                 let dictName = String(expression[dictRange])
                 let key = evaluate(String(expression[keyRange]), env: &env, thisObject: thisObject).text
                 let varName = String(expression[nameRange])
                 if case .dictionary(let values) = env[dictName] ?? .null, let found = values[key] {
                     env[varName] = found
-                    return .bool(true)
+                    return .bool(!negated)
                 }
                 env[varName] = .null
-                return .bool(false)
+                return .bool(negated)
             }
         }
         // int.TryParse(text, out var n) / double.TryParse(text, out n)
         if expression.contains("TryParse") {
-            let pattern = #"(int|double)\.TryParse\(\s*(.+),\s*out\s+(?:var\s+|int\s+|double\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)"#
+            let pattern = #"^\s*(!)?\s*(int|double)\.TryParse\(\s*(.+?),\s*out\s+(?:var\s+|int\s+|double\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$"#
             if let regex = try? NSRegularExpression(pattern: pattern),
                let match = regex.firstMatch(in: expression, range: NSRange(expression.startIndex..., in: expression)),
-               let typeRange = Range(match.range(at: 1), in: expression),
-               let exprRange = Range(match.range(at: 2), in: expression),
-               let nameRange = Range(match.range(at: 3), in: expression) {
+               let typeRange = Range(match.range(at: 2), in: expression),
+               let exprRange = Range(match.range(at: 3), in: expression),
+               let nameRange = Range(match.range(at: 4), in: expression) {
+                let negated = match.range(at: 1).location != NSNotFound
                 let text = evaluate(String(expression[exprRange]), env: &env, thisObject: thisObject).text
                 let varName = String(expression[nameRange])
                 if expression[typeRange] == "int" {
                     if let value = Int(text.trimmingCharacters(in: .whitespaces)) {
-                        env[varName] = .int(value); return .bool(true)
+                        env[varName] = .int(value); return .bool(!negated)
                     }
-                    env[varName] = .int(0); return .bool(false)
+                    env[varName] = .int(0); return .bool(negated)
                 } else {
                     if let value = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) {
-                        env[varName] = .double(value); return .bool(true)
+                        env[varName] = .double(value); return .bool(!negated)
                     }
-                    env[varName] = .double(0); return .bool(false)
+                    env[varName] = .double(0); return .bool(negated)
                 }
             }
         }
@@ -2224,6 +2246,11 @@ final class LocalInterpreter {
             object.fields["x"] = .double(arguments.first?.number ?? 0)
             object.fields["y"] = .double(arguments.dropFirst().first?.number ?? 0)
             object.fields["z"] = .double(arguments.dropFirst(2).first?.number ?? 0)
+            return .object(object)
+        }
+        if className == "Exception" || className.hasSuffix("Exception") {
+            let object = LocalObject(className: className)
+            object.fields["Message"] = .string(arguments.first?.text ?? "")
             return .object(object)
         }
         let object = LocalObject(className: className)

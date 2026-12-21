@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 8.14.0
+- Audit fixes: UILaunchScreen replaces empty UILaunchStoryboardName so iOS gives native landscape geometry (reinstall the app once); keyboard height includes safe area with continuous scale, row weights honor the first key, landscape detection ignores keyboard height, backspace repeat starts after a pause, delete-word skips punctuation; Tab snippet cursors land inside the snippet; bottom bar fits portrait (icon console, no duplicate tutor button), banner wraps 3 lines, breadcrumbs hide when empty and show class, column is 1-based; local C# bool no longer prints 1, Exception Message propagates, TryGetValue/TryParse negation works, compact missing-semicolon and namespace/class() diagnostics catch every occurrence; tutor report computed once, sanitize applied at render.
+
 ## 8.13.0
 - Local C#: collection aliasing. var b = a for List/Dictionary/array now shares mutations (Add/Remove/Clear/index assignment) through alias groups; rebinding a name unlinks it, matching reference semantics for the common learning cases.
 

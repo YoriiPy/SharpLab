@@ -370,10 +370,12 @@ extension TutorAI {
     // заменяются наводящим вопросом, короткие подписи остаются.
     static func sanitize(_ text: String) -> String {
         let semicolons = text.filter { $0 == ";" }.count
+        let hasBody = text.range(of: #"\{[^}]*;[^}]*\}"#, options: .regularExpression) != nil
         let looksLikeSolution = text.contains("static void Main")
             || text.contains("class Program")
             || text.contains("namespace ")
             || semicolons > 2
+            || (hasBody && semicolons >= 2)
             || text.components(separatedBy: "\n").count > 4
         if looksLikeSolution {
             return "Подумай сам: какая одна строка здесь главная, а что можно проверить запуском?"
@@ -488,8 +490,13 @@ struct TutorView: View {
     @State private var quizRevealed = false
     @State private var quizChoice: String?
 
-    private var report: TutorReport {
-        TutorAI.analyze(files: files, currentText: currentText, diagnostics: diagnostics)
+    private let report: TutorReport
+
+    init(files: [SourcePayload], currentText: String, diagnostics: [DiagnosticItem]) {
+        self.files = files
+        self.currentText = currentText
+        self.diagnostics = diagnostics
+        self.report = TutorAI.analyze(files: files, currentText: currentText, diagnostics: diagnostics)
     }
 
     var body: some View {
@@ -646,7 +653,7 @@ struct TutorView: View {
                 ForEach(TutorAI.patterns, id: \.name) { pattern in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(pattern.name).font(.headline)
-                        Text(pattern.idea).font(.footnote)
+                        Text(TutorAI.sanitize(pattern.idea)).font(.footnote)
                         Text("Подумай: \(pattern.question)").font(.footnote).foregroundStyle(.blue)
                     }
                     .padding(.vertical, 2)
@@ -663,9 +670,9 @@ struct TutorView: View {
                 }, id: \.term) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.term).font(.headline)
-                        Text(item.signature).font(.caption.monospaced()).foregroundStyle(.green)
+                        Text(TutorAI.sanitize(item.signature)).font(.caption.monospaced()).foregroundStyle(.green)
                         Text(item.explanation).font(.footnote)
-                        Text("Пример: \(item.example)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("Пример: \(TutorAI.sanitize(item.example))").font(.caption.monospaced()).foregroundStyle(.secondary)
                         Text("Частая ошибка: \(item.mistake)").font(.footnote).foregroundStyle(.orange)
                         Text("Подумай: \(item.question)").font(.footnote).foregroundStyle(.blue)
                     }

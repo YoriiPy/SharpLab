@@ -449,22 +449,23 @@ struct CodeEditor: UIViewRepresentable {
                 let cursor = min(view.selectedRange.location, ns.length)
                 let before = ns.substring(to: cursor)
                 let word = before.components(separatedBy: CharacterSet.alphanumerics.inverted).last ?? ""
+                // (text, cursor offset from start in UTF-16 units)
                 let snippets: [String: (String, Int)] = [
-                    "cw": ("Console.WriteLine();", -2),
-                    "if": ("if () {\n    \n}", -11),
-                    "for": ("for (int i = 0; i < 10; i++) {\n    \n}", -6),
-                    "fore": ("foreach (var item in items) {\n    \n}", -6),
-                    "while": ("while () {\n    \n}", -11),
-                    "prop": ("public int  { get; set; }", -16),
-                    "cls": ("class \n{\n    \n}", -13),
-                    "void": ("void ()\n{\n    \n}", -13),
-                    "try": ("try {\n    \n} catch (Exception ex) {\n    Console.WriteLine(ex.Message);\n}", -64)
+                    "cw": ("Console.WriteLine();", 18),
+                    "if": ("if () {\n    \n}", 4),
+                    "for": ("for (int i = 0; i < 10; i++) {\n    \n}", 35),
+                    "fore": ("foreach (var item in items) {\n    \n}", 34),
+                    "while": ("while () {\n    \n}", 7),
+                    "prop": ("public int  { get; set; }", 11),
+                    "cls": ("class \n{\n    \n}", 6),
+                    "void": ("void ()\n{\n    \n}", 5),
+                    "try": ("try {\n    \n} catch (Exception ex) {\n    Console.WriteLine(ex.Message);\n}", 10)
                 ]
                 if let snippet = snippets[word] {
                     let start = cursor - (word as NSString).length
                     view.selectedRange = NSRange(location: start, length: (word as NSString).length)
                     view.insertText(snippet.0)
-                    move(view, offset: snippet.1 + 1)
+                    move(view, offset: snippet.1 - (snippet.0 as NSString).length)
                     return
                 }
                 view.insertText(text)
@@ -516,9 +517,17 @@ struct CodeEditor: UIViewRepresentable {
                 view.deleteBackward()
                 return
             }
+            func isWord(_ ch: String) -> Bool {
+                ch.range(of: "^[A-Za-z0-9_]$", options: .regularExpression) != nil
+            }
             while location > 0 {
                 let ch = ns.substring(with: NSRange(location: location - 1, length: 1))
-                if ch == " " || ch == "\n" || ch == "." || ch == ";" { break }
+                if isWord(ch) { break }
+                location -= 1
+            }
+            while location > 0 {
+                let ch = ns.substring(with: NSRange(location: location - 1, length: 1))
+                if !isWord(ch) { break }
                 location -= 1
             }
             let length = view.selectedRange.location - location
@@ -755,18 +764,15 @@ final class SharpKeyboardView: UIView {
     private let stack = UIStackView()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-    private var targetHeight: CGFloat {
-        if landscape {
-            if scale < 0.85 { return 120 }
-            if scale > 1.02 { return 174 }
-            return 150
-        }
-        if scale < 0.85 { return 196 }
-        if scale > 1.02 { return 276 }
-        return 236
+    static func contentHeight(scale: Double, landscape: Bool) -> CGFloat {
+        let base: CGFloat = landscape ? 168 : 236
+        let scaled = (base * CGFloat(scale / 0.92)).rounded()
+        return landscape ? min(200, max(152, scaled)) : min(300, max(196, scaled))
     }
-    private var stripHeight: CGFloat { landscape ? 24 : 30 }
-    private var rowHeight: CGFloat { max(22, (targetHeight - 37 - stripHeight) / 4) }
+    private var contentHeight: CGFloat { Self.contentHeight(scale: scale, landscape: landscape) }
+    private var targetHeight: CGFloat { contentHeight + safeAreaInsets.bottom }
+    private var stripHeight: CGFloat { landscape ? 26 : 30 }
+    private var rowHeight: CGFloat { (contentHeight - 32 - stripHeight) / 4 }
 
     init(theme: IDETheme, scale: Double, radius: Double, intensity: Double, animations: Bool, landscape: Bool,
          onInsert: @escaping (String) -> Void, onDelete: @escaping () -> Void, onDeleteWord: @escaping () -> Void,
@@ -819,7 +825,17 @@ final class SharpKeyboardView: UIView {
         if let window {
             frame.size.width = window.bounds.width
             frame.size.height = targetHeight
+            invalidateIntrinsicContentSize()
+        } else {
+            backspaceTimer?.invalidate()
+            backspaceTimer = nil
         }
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        frame.size.height = targetHeight
+        invalidateIntrinsicContentSize()
     }
 
     override func layoutSubviews() {
@@ -918,10 +934,11 @@ final class SharpKeyboardView: UIView {
         row.spacing = 5
         row.distribution = .fill
         row.heightAnchor.constraint(equalToConstant: height).isActive = true
-        for key in keys {
-            let weight = CGFloat(key.tag) / 100.0
-            if weight != 1, let first = keys.first, key !== first {
-                key.widthAnchor.constraint(equalTo: first.widthAnchor, multiplier: weight).isActive = true
+        if let first = keys.first {
+            let baseWeight = max(0.1, CGFloat(first.tag) / 100.0)
+            for key in keys.dropFirst() {
+                let weight = CGFloat(key.tag) / 100.0
+                key.widthAnchor.constraint(equalTo: first.widthAnchor, multiplier: weight / baseWeight).isActive = true
             }
         }
         return row
@@ -1187,8 +1204,11 @@ final class SharpKeyboardView: UIView {
             haptic.impactOccurred(intensity: 0.9)
             onDeleteWord()
             backspaceTimer?.invalidate()
-            backspaceTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
-                self?.onDelete()
+            backspaceTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                self.backspaceTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
+                    self?.onDelete()
+                }
             }
         case .ended, .cancelled, .failed:
             backspaceTimer?.invalidate()
