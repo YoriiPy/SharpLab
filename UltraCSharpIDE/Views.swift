@@ -131,6 +131,11 @@ struct SettingsView: View {
                     Button("Запустить тесты интерпретатора") {
                         selfTestResults = LocalCSharp.selfTests()
                     }
+                    if !selfTestResults.isEmpty {
+                        Text("Пройдено: \(selfTestResults.filter { $0.passed }.count) из \(selfTestResults.count)")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(selfTestResults.allSatisfy { $0.passed } ? .green : .orange)
+                    }
                     ForEach(Array(selfTestResults.enumerated()), id: \.offset) { _, result in
                         HStack {
                             Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
