@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 2.9.0
+- Backend health version sync, bool.Parse, coverage checklist, docs topics.
+
 ## 2.7.2
 - More local string methods: PadLeft, PadRight, Remove, Insert, LastIndexOf.
 
