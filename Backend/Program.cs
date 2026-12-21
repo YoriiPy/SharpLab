@@ -27,6 +27,9 @@ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 
 var app = builder.Build();
 
 var token = Environment.GetEnvironmentVariable("IDE_TOKEN") ?? "";
+var listenUrls = Environment.GetEnvironmentVariable("IDE_URLS") ?? "http://0.0.0.0:5187";
+if (string.IsNullOrEmpty(token) && !listenUrls.Contains("127.0.0.1") && !listenUrls.Contains("localhost"))
+    throw new InvalidOperationException("IDE_TOKEN is required for non-loopback listening (fail-closed).");
 var pairings = new ConcurrentDictionary<string, Pairing>();
 var analyzeCache = new ConcurrentDictionary<string, AnalyzeDto>();
 var runSemaphore = new SemaphoreSlim(2, 2);
@@ -68,7 +71,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "1.7.0",
+    version = "2.1.0",
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
 }));
@@ -76,6 +79,10 @@ app.MapGet("/health", () => Results.Ok(new
 
 app.MapPost("/api/pair/start", () =>
 {
+    foreach (var stale in pairings.Where(x => x.Value.ExpiresAt < DateTimeOffset.UtcNow).Select(x => x.Key).ToArray())
+        pairings.TryRemove(stale, out _);
+    if (pairings.Count >= 20)
+        return Results.StatusCode(StatusCodes.Status429TooManyRequests);
     var id = Guid.NewGuid().ToString("N");
     var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
     pairings[id] = new Pairing(code, false, null, DateTimeOffset.UtcNow.AddMinutes(10));
