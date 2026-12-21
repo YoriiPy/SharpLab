@@ -265,67 +265,8 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             tabBar
             breadcrumbBar
-            if let firstError = diagnostics.first(where: { $0.severity == "Error" }) {
-                Button { showTutor = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
-                        Text(TutorAI.explain(diagnostic: firstError))
-                            .font(.caption)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Spacer()
-                        Image(systemName: "brain.head.profile").foregroundStyle(.green)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.plain)
-                .background(Color.orange.opacity(0.14))
-            }
-            ZStack(alignment: .topLeading) {
-                CodeEditor(
-                    text: $text,
-                    cursor: $cursor,
-                    command: $command,
-                    fontSize: store.settings.fontSize,
-                    dark: store.settings.darkTheme,
-                    lineWrap: store.settings.lineWrap,
-                    errorRanges: diagnostics.filter { $0.path == current?.relativePath }.compactMap { item in
-                        guard let start = item.start, let length = item.length else { return nil }
-                        return (start, length, item.severity == "Error")
-                    },
-                    onTextChanged: scheduleAnalysis,
-                    onCursorChanged: updateLocalIntelliSense,
-                    onScroll: { offsetY in
-                        if abs(editorScrollY - offsetY) > 0.5 { editorScrollY = offsetY }
-                    },
-                    onQuickInfo: { offset in
-                        cursor = offset
-                        quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: offset)
-                        showingQuickInfo = true
-                    }
-                )
-                lineNumbers
-                if store.settings.completionEnabled && (!completions.isEmpty || signatureHelp != nil) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let signatureHelp {
-                            Text(signatureHelp)
-                                .font(.caption.monospaced())
-                                .lineLimit(2)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                        }
-                        if !completions.isEmpty {
-                            completionPopup
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                }
-            }
+            tutorHintBar
+            editorStack
             bottomBar
         }
         .navigationTitle(current?.name ?? project.name)
@@ -404,6 +345,83 @@ struct WorkspaceView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(quickInfo)
+        }
+    }
+
+    @ViewBuilder
+    private var tutorHintBar: some View {
+        if let firstError = diagnostics.first(where: { $0.severity == "Error" }) {
+            Button { showTutor = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
+                    Text(TutorAI.explain(diagnostic: firstError))
+                        .font(.caption)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: "brain.head.profile").foregroundStyle(.green)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .background(Color.orange.opacity(0.14))
+        }
+    }
+
+    private var editorErrorRanges: [(Int, Int, Bool)] {
+        diagnostics.filter { $0.path == current?.relativePath }.compactMap { item in
+            guard let start = item.start, let length = item.length else { return nil }
+            return (start, length, item.severity == "Error")
+        }
+    }
+
+    private var editorStack: some View {
+        ZStack(alignment: .topLeading) {
+            CodeEditor(
+                text: $text,
+                cursor: $cursor,
+                command: $command,
+                fontSize: store.settings.fontSize,
+                dark: store.settings.darkTheme,
+                lineWrap: store.settings.lineWrap,
+                errorRanges: editorErrorRanges,
+                onTextChanged: scheduleAnalysis,
+                onCursorChanged: updateLocalIntelliSense,
+                onScroll: { offsetY in
+                    if abs(editorScrollY - offsetY) > 0.5 { editorScrollY = offsetY }
+                },
+                onQuickInfo: { offset in
+                    cursor = offset
+                    quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: offset)
+                    showingQuickInfo = true
+                }
+            )
+            lineNumbers
+            intelliSenseOverlay
+        }
+    }
+
+    @ViewBuilder
+    private var intelliSenseOverlay: some View {
+        if store.settings.completionEnabled && (!completions.isEmpty || signatureHelp != nil) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let signatureHelp {
+                    Text(signatureHelp)
+                        .font(.caption.monospaced())
+                        .lineLimit(2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+                if !completions.isEmpty {
+                    completionPopup
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
     }
 

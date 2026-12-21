@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.4.3
+- Fix Swift compiler type-check timeout in WorkspaceView body by splitting editor stack, tutor hint and IntelliSense overlay into subviews.
+
 ## 3.4.2
 - Local run in background task so UI never freezes, console autoscroll, tutor hints adapt to personal error history.
 
