@@ -87,6 +87,11 @@ enum TutorAI {
         TutorKnowledge(term: "свойство с проверкой", signature: "public int Health { get => health; set => health = Math.Clamp(value, 0, 100); }", explanation: "Свойство может проверять запись: здоровье никогда не уйдёт ниже 0 и выше 100, кто бы ни присваивал.", example: "player.Health = 999; // станет 100", mistake: "В set присваивать самому свойству вместо скрытого поля — бесконечная рекурсия.", question: "Какие значения Health вообще допустимы в твоей игре?"),
         TutorKnowledge(term: "индексатор", signature: "public int this[int index] { get { return items[index]; } }", explanation: "Позволяет обращаться к объекту как к массиву: inventory[0].", example: "string first = inventory[0];", mistake: "Делать индексатор без проверки границ индекса.", question: "Что должно произойти при inventory[999]?"),
         TutorKnowledge(term: "рекурсия", signature: "int Fact(int n) { return n <= 1 ? 1 : n * Fact(n - 1); }", explanation: "Метод вызывает сам себя с меньшей задачей. Обязательно условие остановки, иначе стек переполнится.", example: "Console.WriteLine(Fact(5)); // 120", mistake: "Забыть базовый случай: рекурсия никогда не остановится.", question: "Какая строка в твоей рекурсии приближает остановку?"),
+        TutorKnowledge(term: "params", signature: "int Sum(params int[] values)", explanation: "params собирает любое число последних аргументов в массив. Вызов без аргументов тоже допустим, массив будет пустым.", example: "Sum(1, 2, 3)", mistake: "Ставить params не последним параметром.", question: "Какие значения должен принимать твой метод в любом количестве?"),
+        TutorKnowledge(term: "необязательные и именованные аргументы", signature: "Greet(level: 5)", explanation: "Параметр со значением по умолчанию можно пропустить, а именованный аргумент передаётся по имени параметра в любом порядке.", example: "Move(y: 2, x: 1)", mistake: "Писать имя аргумента с опечаткой: компилятор такого параметра не знает.", question: "Какой параметр у твоего метода почти всегда одинаковый?"),
+        TutorKnowledge(term: "ref и out", signature: "void Swap(ref int a, ref int b)", explanation: "ref даёт методу менять существующую переменную вызывающего, out обязывает метод записать результат.", example: "int.TryParse(text, out var n)", mistake: "Забыть ref/out при вызове: C# требует писать их явно.", question: "Методу нужно вернуть два результата или изменить переменную на месте?"),
+        TutorKnowledge(term: "перегрузка методов", signature: "Plus(int a) и Plus(int a, int b)", explanation: "Одно имя, разные параметры: компилятор выбирает вариант по числу и типам аргументов.", example: "Heal() и Heal(int amount)", mistake: "Делать перегрузки, отличающиеся только типом возвращаемого значения.", question: "Какие два варианта вызова естественно назвать одним именем?"),
+        TutorKnowledge(term: "ссылка на коллекцию", signature: "var b = a; b.Add(x);", explanation: "List, Dictionary и массив — ссылочные типы: две переменные могут смотреть на одну коллекцию, изменения видны через обе.", example: "AddLoot(loot) меняет список вызывающего", mistake: "Думать, что var b = a скопировал список. Копия делается через new List<>(a).", question: "Тебе нужна вторая ссылка на тот же инвентарь или независимая копия?"),
         TutorKnowledge(term: "делегат и событие", signature: "event Action OnDeath;", explanation: "Способ сообщить другим частям кода: «что-то случилось», не зная, кто слушает.", example: "OnDeath?.Invoke();", mistake: "Вызывать событие без проверки на null.", question: "Кто должен узнать о смерти игрока в твоей игре?")
     ]
 
@@ -116,6 +121,9 @@ enum TutorAI {
         ("Что делает continue в цикле?", "Пропускает остаток текущего круга", "break выходит из цикла полностью, continue только круг."),
         ("Почему int health = 100.5; не скомпилируется?", "100.5 это double, в int не помещается без приведения", "Нужен double health или явный (int)100.5 с потерей дробной части."),
         ("Что вернёт Math.Max(3, 7) + Math.Min(3, 7)?", "10", "Max даёт 7, Min даёт 3, сумма 10."),
+        ("Что соберёт Sum(params int[] values) при вызове Sum(1, 2, 3)?", "Массив из трёх чисел 1, 2, 3", "params собирает последние аргументы в массив."),
+        ("Метод Greet(string name = \"Гасан\", int level = 1). Что даст Greet(level: 5)?", "name по умолчанию, level равен 5", "Именованный аргумент позволяет пропустить необязательный параметр перед ним."),
+        ("var b = a; b.Add(1); Что станет со списком a?", "В a тоже появится 1: это одна коллекция", "List — ссылочный тип, b и a смотрят на один объект."),
         ("Зачем enum вместо int для состояния врага?", "Имена вместо магических чисел, компилятор ловит опечатки", "EnemyState.Attack читается, а state = 3 ничего не объясняет.")
     ]
 
@@ -164,6 +172,8 @@ enum TutorAI {
         TutorTask(id: "arrays", area: "коллекции", title: "Массив оценок", goal: "Храни 5 чисел в массиве, найди максимум циклом и напечатай его индекс.", hint1: "Начни с первого элемента как текущего максимума.", hint2: "Сравнивай каждый следующий с максимумом и запоминай индекс.", check: "Максимум и индекс совпали с ручной проверкой."),
         TutorTask(id: "trycatch", area: "ошибки", title: "Поймай ошибку", goal: "Оберни деление на введённое число в try/catch и выведи ex.Message при падении.", hint1: "Опасный код — в try, реакция — в catch.", hint2: "Пустой catch запрещён: ошибка должна быть видна.", check: "Ввод 0 не роняет программу молча."),
         TutorTask(id: "properties", area: "ООП", title: "Health со свойством", goal: "Сделай свойство Health, которое не даёт уйти ниже 0 и выше максимума.", hint1: "Скрытое поле хранит значение, свойство проверяет запись.", hint2: "Ограничение удобно делать через Math.Clamp в set.", check: "Присваивание 999 и -50 даёт граничные значения."),
+        TutorTask(id: "params", area: "методы", title: "Сумма любого количества", goal: "Сделай метод, который принимает любое число оценок через params и возвращает среднее.", hint1: "params стоит последним и внутри метода выглядит как массив.", hint2: "Пустой вызов не должен делить на ноль.", check: "Проверены вызовы с нулём, одним и пятью числами."),
+        TutorTask(id: "named", area: "методы", title: "Вызов по именам", goal: "Сделай метод с необязательным параметром и вызови его именованным аргументом, пропустив первый.", hint1: "Значение по умолчанию пишется в объявлении параметра.", hint2: "Именованный аргумент: имяПараметра: значение.", check: "Пропущенный параметр получил значение по умолчанию."),
         TutorTask(id: "linq", area: "LINQ", title: "Фильтр живых", goal: "Из списка чисел отбери положительные через Where и посчитай сумму.", hint1: "Where получает условие x => ...", hint2: "После Where можно продолжить цепочку Sum().", check: "Результат совпал с ручным подсчётом.")
     ]
 
@@ -211,6 +221,12 @@ enum TutorAI {
             return "Строка \(diagnostic.line): нужен объект. Обычный метод или поле нельзя вызывать через имя класса без new."
         case "CS0161":
             return "Строка \(diagnostic.line): метод обещал вернуть значение, но не все ветки делают return."
+        case "CS1501", "CS1503", "CS7036":
+            return "Строка \(diagnostic.line): аргументы вызова не подходят методу — число, типы или обязательный параметр. Сверь вызов с сигнатурой в подсказке."
+        case "CS0165":
+            return "Строка \(diagnostic.line): переменная используется до присвоения значения. Дай ей начальное значение при объявлении."
+        case "CS0122":
+            return "Строка \(diagnostic.line): член класса недоступен из-за private. Либо сделай его public, либо добавь публичный метод или свойство."
         case "CS1525":
             return "Строка \(diagnostic.line): неожиданный символ. Часто это лишняя скобка, запятая или пропущенный оператор перед ним."
         default:
@@ -351,7 +367,11 @@ enum TutorAI {
         else if !allText.contains("class ") { weakArea = "ООП" }
         else if !allText.contains("TryParse") { weakArea = "ошибки" }
         else { weakArea = "методы" }
-        let task = tasks.first { $0.area == weakArea } ?? tasks[0]
+        let doneTaskIds = TutorHistory.doneTasks()
+        let task = tasks.first { $0.area == weakArea && !doneTaskIds.contains($0.id) }
+            ?? tasks.first { $0.area == weakArea }
+            ?? tasks.first { !doneTaskIds.contains($0.id) }
+            ?? tasks[0]
 
         return TutorReport(
             score: max(5, min(100, score)),
@@ -386,7 +406,18 @@ extension TutorAI {
     // Словарь показывает сигнатуру и форму, но не готовое тело метода:
     // `{ return x * 2; }` превращается в `{ /* твоё тело */ }`.
     static func dictionaryCode(_ text: String) -> String {
-        var result = sanitize(text)
+        var result = text
+        if result.contains("get") && result.contains("set") {
+            // Property shape stays visible, the checking expression does not.
+            if let regex = try? NSRegularExpression(pattern: #"set\s*=>\s*[^;]+;"#) {
+                result = regex.stringByReplacingMatches(
+                    in: result,
+                    range: NSRange(result.startIndex..., in: result),
+                    withTemplate: "set => /* твоя проверка */;"
+                )
+            }
+            return sanitize(result)
+        }
         if let regex = try? NSRegularExpression(pattern: #"\{[^}]*;[^}]*\}"#) {
             result = regex.stringByReplacingMatches(
                 in: result,
@@ -394,7 +425,7 @@ extension TutorAI {
                 withTemplate: "{ /* твоё тело */ }"
             )
         }
-        return result
+        return sanitize(result)
     }
 }
 
@@ -487,6 +518,7 @@ enum TutorHistory {
         case "LOCAL009": return "Точка с запятой после условия"
         case "LOCAL010": return "Деление на ноль"
         case "LOCAL011": return "Конструкция вне локального подмножества"
+        case "LOCAL012": return "Неизвестное имя или член"
         default: return code
         }
     }
@@ -623,25 +655,6 @@ struct TutorView: View {
                 Text("Сначала ответь сам вслух, потом открывай.").font(.footnote).foregroundStyle(.secondary)
             }
             if quizRevealed {
-                HStack {
-                    Button("Знал ✓") {
-                        TutorHistory.recordQuiz(index: quizIndex % TutorAI.quiz.count, known: true)
-                        quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
-                        quizRevealed = false
-                    quizChoice = nil
-                        quizChoice = nil
-                    }
-                    .foregroundStyle(.green)
-                    Spacer()
-                    Button("Не знал ✗") {
-                        TutorHistory.recordQuiz(index: quizIndex % TutorAI.quiz.count, known: false)
-                        quizIndex = TutorHistory.weakestQuizIndex(excluding: quizIndex % TutorAI.quiz.count, total: TutorAI.quiz.count)
-                        quizRevealed = false
-                    quizChoice = nil
-                        quizChoice = nil
-                    }
-                    .foregroundStyle(.orange)
-                }
                 let stats = TutorHistory.quizStats()
                 let known = stats.values.reduce(0) { $0 + ($1.first ?? 0) }
                 let unknown = stats.values.reduce(0) { $0 + ($1.dropFirst().first ?? 0) }
