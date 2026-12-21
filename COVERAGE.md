@@ -26,5 +26,9 @@ Thematic checklist only. No book text is copied into the app or repository.
 - async/await, Task.Delay: local simplified synchronous form
 - Web and Entity Framework: server topics, not local iPhone execution
 
+## Compiler modes
+- Local bytecode VM for supported subset, automatic
+- Server Roslyn compiler with JIT in sandbox, automatic
+
 ## Remaining
 - AST interpreter, reference semantics, overloads, static storage, exception propagation, interfaces implementation checks
