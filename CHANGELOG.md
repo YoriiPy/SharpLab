@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.2.0
+- Landscape methods strip: horizontal class/method chips, tap jumps to line. Completion popup uses theme panel color.
+
 ## 5.1.1
 - Fix keyboard height computed before super.init (CI error).
 

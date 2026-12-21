@@ -336,6 +336,7 @@ struct WorkspaceView: View {
     @State private var focusMode = false
     @State private var splitConsole = false
     @State private var dismissedHintKey = ""
+    @State private var showMethodsStrip = false
     @Environment(\.dismiss) private var dismissWorkspace
 
     var body: some View {
@@ -344,6 +345,7 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 if landscape {
                     if !focusMode { compactTopBar }
+                    if !focusMode && showMethodsStrip { methodsStrip }
                 } else {
                     tabBar
                     breadcrumbBar
@@ -628,7 +630,7 @@ struct WorkspaceView: View {
             .frame(maxHeight: landscape ? 132 : 218)
         }
         .frame(maxWidth: landscape ? 330 : 340, alignment: .leading)
-        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.25)))
         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
     }
@@ -868,6 +870,10 @@ struct WorkspaceView: View {
             Spacer(minLength: 4)
             Text("Ln \(currentLine):\(currentColumn)")
                 .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            Button { showMethodsStrip.toggle() } label: {
+                Image(systemName: showMethodsStrip ? "list.bullet.indent" : "list.bullet")
+            }
+            .accessibilityLabel("Панель методов")
             Button { splitConsole.toggle() } label: {
                 Image(systemName: splitConsole ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
             }
@@ -893,6 +899,33 @@ struct WorkspaceView: View {
         .frame(height: 34)
         .background(store.settings.theme.panel.color)
         .foregroundStyle(store.settings.theme.base.color)
+    }
+
+    private var methodsStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(outlineSymbols, id: \.line) { symbol in
+                    Button { command = .goToLine(symbol.line) } label: {
+                        Label(symbol.name, systemImage: symbol.icon)
+                            .font(.caption2.weight(.semibold).monospaced())
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(store.settings.theme.accent.color.opacity(0.16), in: Capsule())
+                            .foregroundStyle(store.settings.theme.base.color)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if outlineSymbols.isEmpty {
+                    Text("Нет классов и методов в файле")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+        }
+        .frame(height: 30)
+        .background(store.settings.theme.panel.color.opacity(0.75))
     }
 
     private var floatingButtons: some View {
