@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 8.8.0
+- Backend analyze cache is LRU with 200 entries instead of clearing everything.
+- Backend warmup also emits the template program and seeds the run DLL cache.
+
 ## 8.7.0
 - Local references are honestly labelled as text matches until the server confirms semantic references.
 - VoiceOver labels for settings, new project, new file and close-console buttons.

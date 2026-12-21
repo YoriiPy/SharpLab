@@ -40,6 +40,22 @@ bool FixedEquals(string left, string right) =>
     CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(TokenHash(left)), Encoding.UTF8.GetBytes(TokenHash(right)));
 var pairings = new ConcurrentDictionary<string, Pairing>();
 var analyzeCache = new ConcurrentDictionary<string, AnalyzeDto>();
+var analyzeCacheOrder = new LinkedList<string>();
+var analyzeCacheLock = new object();
+void TouchAnalyzeCache(string key)
+{
+    lock (analyzeCacheLock)
+    {
+        analyzeCacheOrder.Remove(key);
+        analyzeCacheOrder.AddLast(key);
+        while (analyzeCacheOrder.Count > 200)
+        {
+            var oldest = analyzeCacheOrder.First!.Value;
+            analyzeCacheOrder.RemoveFirst();
+            analyzeCache.TryRemove(oldest, out _);
+        }
+    }
+}
 var runDllCache = new ConcurrentDictionary<string, byte[]>();
 var runSemaphore = new SemaphoreSlim(2, 2);
 var analyzeSemaphore = new SemaphoreSlim(4, 4);
@@ -115,7 +131,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "8.7.0",
+    version = "8.8.0",
     sandbox = sandboxAvailable,
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
@@ -187,14 +203,14 @@ app.MapPost("/api/analyze", async (CompletionRequest request, HttpContext contex
 {
     if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
     var key = CacheKey(request);
-    if (analyzeCache.TryGetValue(key, out var cached)) return Results.Ok(cached);
+    if (analyzeCache.TryGetValue(key, out var cached)) { TouchAnalyzeCache(key); return Results.Ok(cached); }
     if (!await analyzeSemaphore.WaitAsync(TimeSpan.FromSeconds(2))) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     try
     {
-    if (analyzeCache.TryGetValue(key, out cached)) return Results.Ok(cached);
+    if (analyzeCache.TryGetValue(key, out cached)) { TouchAnalyzeCache(key); return Results.Ok(cached); }
     var result = await AnalyzeOnce(request, context.RequestAborted);
-    if (analyzeCache.Count > 200) analyzeCache.Clear();
     analyzeCache[key] = result;
+    TouchAnalyzeCache(key);
     return Results.Ok(result);
     }
     finally { analyzeSemaphore.Release(); }
@@ -605,7 +621,12 @@ _ = Task.Run(async () =>
             "Program.cs",
             49);
         await GetCompletions(warmup);
-        _ = ReadDiagnostics(BuildCompilation(warmup.Files));
+        var template = new List<SourceFile> { new("Program.cs", "using System; class P{static void Main(){Console.WriteLine(\"SharpLab\");}}") };
+        var compilation = BuildCompilation(template);
+        _ = ReadDiagnostics(compilation);
+        using var memory = new MemoryStream();
+        if (compilation.Emit(memory).Success)
+            runDllCache[CacheKey(template)] = memory.ToArray();
     }
     catch { }
 });
