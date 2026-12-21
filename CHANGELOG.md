@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 4.3.0
+- Tutor: 8 new quiz questions and 4 new tasks (switch, arrays, try/catch, properties).
+
 ## 4.2.0
 - Local Environment members: MachineName, UserName, OSVersion, ProcessorCount, CurrentDirectory, IntelliSense and self-test.
 
