@@ -1147,7 +1147,7 @@ final class LocalInterpreter {
     }
 
     private func parseDeclaration(_ statement: String) -> (type: String, name: String, value: String?)? {
-        let pattern = #"^(?:const\s+)?(int\[\]|double\[\]|string\[\]|bool\[\]|int|double|float|bool|string|char|var|List<[^>]+>|Dictionary<[^>]+>|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*(.+))?$"#
+        let pattern = #"^(?:const\s+)?(int\[\]|double\[\]|string\[\]|bool\[\]|char\[\]|long\[\]|int|double|float|bool|string|char|long|short|byte|decimal|uint|ulong|var|List<[^>]+>|Dictionary<[^>]+>|HashSet<[^>]+>|Queue<[^>]+>|Stack<[^>]+>|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*(.+))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]),
               let match = regex.firstMatch(in: statement, range: NSRange(statement.startIndex..., in: statement)),
               let typeRange = Range(match.range(at: 1), in: statement),

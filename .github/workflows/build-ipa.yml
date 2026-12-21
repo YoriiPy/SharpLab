@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.7.0
-          name: SharpLab 2.7.0
-          body: "SharpLab latest — target-typed new() local support."
+          tag_name: v2.7.1
+          name: SharpLab 2.7.1
+          body: "SharpLab latest — more declaration types local."
           files: SharpLab.ipa
