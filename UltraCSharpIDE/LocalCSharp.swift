@@ -81,7 +81,16 @@ enum LocalCSharp {
         DocumentationItem(title: "if / else", signature: "if (condition) { } else { }", text: "Выполняет блок, если условие истинно, иначе else."),
         DocumentationItem(title: "while", signature: "while (condition) { }", text: "Повторяет блок, пока условие истинно."),
         DocumentationItem(title: "for", signature: "for (int i = 0; i < 10; i++) { }", text: "Цикл со счётчиком."),
-        DocumentationItem(title: "class", signature: "class Player { public int Health { get; set; } }", text: "Класс описывает объект, его поля, свойства и методы.")
+        DocumentationItem(title: "class", signature: "class Player { public int Health { get; set; } }", text: "Класс описывает объект, его поля, свойства и методы."),
+        DocumentationItem(title: "foreach", signature: "foreach (var item in items) { }", text: "Перебирает элементы массива, List, Dictionary и строки."),
+        DocumentationItem(title: "switch", signature: "switch (x) { case 1: break; default: break; }", text: "Выбирает ветку по значению."),
+        DocumentationItem(title: "try/catch", signature: "try { } catch (Exception ex) { }", text: "Ловит исключение и не даёт программе упасть."),
+        DocumentationItem(title: "List.Where", signature: "items.Where(x => x > 0)", text: "LINQ-фильтр по условию-лямбде."),
+        DocumentationItem(title: "List.Select", signature: "items.Select(x => x * 2)", text: "LINQ-преобразование каждого элемента."),
+        DocumentationItem(title: "Random.Next", signature: "int Next(int min, int max)", text: "Случайное целое от min до max, не включая max."),
+        DocumentationItem(title: "DateTime.Now", signature: "DateTime Now { get; }", text: "Текущие дата и время."),
+        DocumentationItem(title: "string.Contains", signature: "bool Contains(string value)", text: "Проверяет, есть ли подстрока."),
+        DocumentationItem(title: "Dictionary", signature: "map[\"key\"] = value;", text: "Доступ к значению по ключу через квадратные скобки.")
     ]
     static let members: [String: [String]] = [
         "Console": ["WriteLine", "Write", "ReadLine", "ReadKey", "Clear", "ForegroundColor", "BackgroundColor", "ResetColor"],

@@ -80,6 +80,7 @@ struct SettingsView: View {
     @State private var status = "Не проверено"
     @State private var pairCode = ""
     @State private var selfTestResults: [(name: String, passed: Bool, output: String)] = []
+    @State private var docSearch = ""
 
     var body: some View {
         NavigationStack {
@@ -119,7 +120,8 @@ struct SettingsView: View {
                     }
                 }
                 Section("Локальная документация") {
-                    ForEach(LocalCSharp.documentation, id: \.title) { item in
+                    TextField("Поиск документации", text: $docSearch).autocorrectionDisabled()
+                    ForEach(LocalCSharp.documentation.filter { docSearch.isEmpty || $0.title.localizedCaseInsensitiveContains(docSearch) || $0.text.localizedCaseInsensitiveContains(docSearch) }, id: \.title) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title).font(.headline.monospaced())
                             Text(item.signature).font(.caption.monospaced()).foregroundStyle(.secondary)
