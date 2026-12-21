@@ -291,6 +291,7 @@ enum LocalCSharp {
             ("Queue и Stack", "using System; using System.Collections.Generic; class P{static void Main(){var q=new Queue<int>(); q.Enqueue(1); q.Enqueue(2); var s=new Stack<int>(); s.Push(3); s.Push(4); Console.WriteLine(q.Dequeue()+s.Pop());}}", "5"),
             ("StringBuilder", "using System; using System.Text; class P{static void Main(){var b=new StringBuilder(); b.Append(\"hp\"); b.Append(\"=100\"); Console.WriteLine(b.ToString());}}", "hp=100"),
             ("TryParse", "using System; class P{static void Main(){if(int.TryParse(\"42\", out var n)) Console.WriteLine(n+1);}}", "43"),
+            ("Dictionary initializer", "using System; using System.Collections.Generic; class P{static void Main(){var d=new Dictionary<string,int>{{\"hp\",100},{\"mp\",50}}; Console.WriteLine(d[\"hp\"]+d[\"mp\"]);}}", "150"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -1419,6 +1420,32 @@ private struct ExpressionParser {
                 }
                 if className == "Dictionary" {
                     if match("(") { _ = parseArguments() }
+                    if position < chars.count && chars[position] == "{" {
+                        position += 1
+                        var result: [String: LocalValue] = [:]
+                        while position < chars.count && chars[position] != "}" {
+                            skipSpaces()
+                            if position < chars.count && chars[position] == "{" {
+                                position += 1
+                                let key = parseExpression()
+                                _ = match(",")
+                                let value = parseExpression()
+                                _ = match("}")
+                                result[key.text] = value
+                            } else if position < chars.count && chars[position] == "[" {
+                                position += 1
+                                let key = parseExpression()
+                                _ = match("]")
+                                _ = match("=")
+                                let value = parseExpression()
+                                result[key.text] = value
+                            } else { break }
+                            skipSpaces()
+                            _ = match(",")
+                        }
+                        _ = match("}")
+                        return .dictionary(result)
+                    }
                     return .dictionary([:])
                 }
                 // Array: new int[3], new int[] {1,2}, new[] {1,2}
