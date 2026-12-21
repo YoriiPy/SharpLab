@@ -1,5 +1,14 @@
 # SharpLab changelog
 
+## 3.2.x
+- Local analysis immediately, highlight debounce 16ms, cached regexes, VM tests.
+
+## 3.1.x
+- Local bytecode compiler and stack VM, automatic compiler modes.
+
+## 3.0.x
+- No minimap, 44pt accessory, 350ms semantic debounce, textStorage highlight, Enter expands braces.
+
 ## 2.9.0
 - Backend health version sync, bool.Parse, coverage checklist, docs topics.
 
