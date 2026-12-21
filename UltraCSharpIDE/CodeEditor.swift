@@ -66,6 +66,7 @@ struct CodeEditor: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: CodeEditor
         private var highlightWork: DispatchWorkItem?
+        private static var regexCache: [String: NSRegularExpression] = [:]
         init(_ parent: CodeEditor) { self.parent = parent }
 
         private func scheduleHighlight(_ view: UITextView) {
@@ -307,7 +308,13 @@ struct CodeEditor: UIViewRepresentable {
                 (#"/\*[\s\S]*?\*/"#, dark ? c(0.45,0.55,0.45) : c(0.35,0.50,0.35), false)
             ]
             for (pattern, color, bold) in layers {
-                guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else { continue }
+                let regex: NSRegularExpression
+                if let cached = Self.regexCache[pattern] {
+                    regex = cached
+                } else if let compiled = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) {
+                    Self.regexCache[pattern] = compiled
+                    regex = compiled
+                } else { continue }
                 for match in regex.matches(in: view.text, range: NSRange(location: 0, length: ns.length)) {
                     attributed.addAttribute(.foregroundColor, value: color, range: match.range)
                     if bold {

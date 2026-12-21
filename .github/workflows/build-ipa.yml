@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.2.0
-          name: SharpLab 3.2.0
-          body: "SharpLab latest — local analysis immediately, highlight debounce 16ms."
+          tag_name: v3.2.1
+          name: SharpLab 3.2.1
+          body: "SharpLab latest — cached highlight regexes."
           files: SharpLab.ipa
