@@ -1,5 +1,10 @@
 # SharpLab changelog
 
+## 3.7.0
+- Correct string/comment blanking for analysis: code mentioned in strings or comments no longer creates false diagnostics, interpolated expressions stay visible.
+- New local diagnostics LOCAL006 assignment in condition, LOCAL007 unreachable code, LOCAL008 empty catch; tutor explains LOCAL005-LOCAL008 in plain Russian.
+- IntelliSense dedupe by display name, unused-variable check by word boundary.
+
 ## 3.6.0
 - Toggle line comment command, local unused-variable warning LOCAL005.
 

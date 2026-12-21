@@ -465,7 +465,7 @@ enum LocalCSharp {
                 if left.display.count != right.display.count { return left.display.count < right.display.count }
                 return left.display < right.display
             }
-            .filter { seen.insert($0.display + "|" + $0.kind).inserted }
+            .filter { seen.insert($0.display).inserted }
         _ = isMemberAccess
         return ranked.prefix(40).map {
             CompletionItem(displayText: $0.display, insertText: $0.insert, detail: $0.detail, kind: $0.kind, cursorOffset: $0.cursorOffset)
@@ -538,17 +538,35 @@ enum LocalCSharp {
             }
             let badDeclaration = try? NSRegularExpression(pattern: #"\b(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\("#)
             let methodDeclaration = try? NSRegularExpression(pattern: #"^(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*\{?$"#)
-            for (index, rawLine) in file.text.components(separatedBy: "\n").enumerated() {
+            for (index, rawLine) in stripped.components(separatedBy: "\n").enumerated() {
                 let lineNumber = index + 1
-                var clean = stripStringsAndComments(rawLine)
-                if let comment = clean.range(of: "//") { clean = String(clean[..<comment.lowerBound]) }
-                let line = clean.trimmingCharacters(in: .whitespaces)
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
                 if let regex = badDeclaration,
                    let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                    let keywordRange = Range(match.range(at: 1), in: line),
                    let nameRange = Range(match.range(at: 2), in: line) {
                     result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.distance(from: line.startIndex, to: nameRange.lowerBound) + 1), severity: "Error", message: "После \(line[keywordRange]) \(line[nameRange]) не нужны скобки (): правильно — \(line[keywordRange]) \(line[nameRange]) {", code: "LOCAL004"))
                     continue
+                }
+                // LOCAL006: assignment inside a condition is almost always
+                // a mistyped comparison (x = 5 instead of x == 5).
+                if let condition = try? NSRegularExpression(pattern: #"^\s*(?:if|while)\s*\((.*)\)"#),
+                   let match = condition.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+                   let innerRange = Range(match.range(at: 1), in: line) {
+                    let inner = String(line[innerRange])
+                    let scrubbed = inner
+                        .replacingOccurrences(of: "==", with: "  ")
+                        .replacingOccurrences(of: "!=", with: "  ")
+                        .replacingOccurrences(of: "<=", with: "  ")
+                        .replacingOccurrences(of: ">=", with: "  ")
+                        .replacingOccurrences(of: "=>", with: "  ")
+                    if scrubbed.contains("=") && !scrubbed.contains("= new") {
+                        result.append(DiagnosticItem(path: file.path, line: lineNumber, column: 1, severity: "Warning", message: "В условии присваивание = вместо сравнения ==. Ты хотел проверить или изменить значение?", code: "LOCAL006"))
+                    }
+                }
+                // LOCAL008: an empty catch hides the real error.
+                if line.range(of: #"catch\s*(\([^)]*\))?\s*\{\s*\}"#, options: .regularExpression) != nil {
+                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: 1, severity: "Warning", message: "Пустой catch прячет ошибку. Хотя бы выведи ex.Message, чтобы знать причину.", code: "LOCAL008"))
                 }
                 if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("[") { continue }
                 if line.hasSuffix(";") || line.hasSuffix("{") || line.hasSuffix("}") || line.hasSuffix(":")
@@ -579,11 +597,35 @@ enum LocalCSharp {
                     result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.count), severity: "Error", message: "Не хватает точки с запятой ; в конце оператора", code: "LOCAL003"))
                 }
             }
+            // LOCAL007: code after return/break/continue/throw in the same
+            // block can never run.
+            var deadAtDepth: Int? = nil
+            var braceDepth = 0
+            for (index, rawLine) in stripped.components(separatedBy: "\n").enumerated() {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                let opens = line.filter { $0 == "{" }.count
+                let closes = line.filter { $0 == "}" }.count
+                if let dead = deadAtDepth {
+                    if braceDepth < dead || line.hasPrefix("}") {
+                        deadAtDepth = nil
+                    } else if !line.isEmpty && !line.hasPrefix("case ") && !line.hasPrefix("default")
+                                && !line.hasPrefix("else") && !line.hasPrefix("catch") && !line.hasPrefix("finally") {
+                        result.append(DiagnosticItem(path: file.path, line: index + 1, column: 1, severity: "Warning", message: "Этот код никогда не выполнится: выше уже есть return, break, continue или throw.", code: "LOCAL007"))
+                        deadAtDepth = nil
+                    }
+                }
+                if line.range(of: #"^(return\b.*|break|continue|throw\b.*);$"#, options: .regularExpression) != nil {
+                    deadAtDepth = braceDepth + opens - closes
+                }
+                braceDepth += opens - closes
+                if braceDepth < 0 { braceDepth = 0 }
+            }
             if let regex = try? NSRegularExpression(pattern: #"\b(?:int|double|float|bool|string|char|long|var)\s+([a-z_][A-Za-z0-9_]*)\s*="#) {
                 for match in regex.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) {
                     guard let nameRange = Range(match.range(at: 1), in: stripped) else { continue }
                     let name = String(stripped[nameRange])
-                    let uses = stripped.components(separatedBy: name).count - 1
+                    let wordRegex = try? NSRegularExpression(pattern: "\\b" + NSRegularExpression.escapedPattern(for: name) + "\\b")
+                    let uses = wordRegex?.numberOfMatches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) ?? 0
                     if uses <= 1 {
                         let line = stripped[..<nameRange.lowerBound].components(separatedBy: "\n").count
                         result.append(DiagnosticItem(path: file.path, line: line, column: 1, severity: "Warning", message: "Переменная \(name) объявлена, но не используется", code: "LOCAL005"))
@@ -752,6 +794,13 @@ enum LocalCSharp {
         let signatureCursor = (signatureCode as NSString).range(of: "WriteLine(").location + 10
         let signature = signatureHelp(files: [SourcePayload(path: "Program.cs", text: signatureCode)], text: signatureCode, cursor: signatureCursor) ?? ""
         results.append(("Signature help", signature.contains("WriteLine"), signature))
+        let tricky = "using System;\nclass P {\n    static void Main() {\n        bool alive = true;\n        if (alive = true) { }\n        /* Console.WriteLine(1) без ; и скобка } */\n        string s = \"namespace Learn()\";\n        Console.WriteLine(s);\n        try { throw new Exception(\"x\"); } catch { }\n        return;\n        Console.WriteLine(\"никогда\");\n    }\n}"
+        let trickyDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: tricky)])
+        let trickyCodes = Set(trickyDiagnostics.compactMap { $0.code })
+        results.append(("Диагностики LOCAL006-008", trickyCodes.contains("LOCAL006") && trickyCodes.contains("LOCAL007") && trickyCodes.contains("LOCAL008") && !trickyCodes.contains("LOCAL003") && !trickyCodes.contains("LOCAL004") && !trickyCodes.contains("LOCAL001"), trickyCodes.sorted().joined(separator: ", ")))
+        let commentOnly = "using System; class P{static void Main(){// Console.Write(\"Привет!\") без точки с запятой\nConsole.WriteLine(\"ок\");}}"
+        let commentDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: commentOnly)])
+        results.append(("Комментарий не ошибка", !commentDiagnostics.contains { $0.severity == "Error" }, "\(commentDiagnostics.count) диагностик"))
         return results
     }
 
@@ -949,25 +998,88 @@ enum LocalCSharp {
         return ns.substring(with: NSRange(location: start, length: end - start))
     }
 
+    // Blank out strings, char literals and comments while preserving every
+    // offset and newline, so diagnostics/completions never react to code
+    // that is only mentioned inside a string or a comment.
     private static func stripStringsAndComments(_ text: String) -> String {
-        var result = ""
-        var inString = false
-        var escaped = false
-        for char in text {
-            if escaped {
-                escaped = false
+        let chars = Array(text)
+        var result: [Character] = []
+        result.reserveCapacity(chars.count)
+        var index = 0
+        func blank(_ char: Character) -> Character { char == "\n" ? "\n" : " " }
+        while index < chars.count {
+            let char = chars[index]
+            let next: Character? = index + 1 < chars.count ? chars[index + 1] : nil
+            if char == "/" && next == "/" {
+                while index < chars.count && chars[index] != "\n" {
+                    result.append(" ")
+                    index += 1
+                }
+            } else if char == "/" && next == "*" {
                 result.append(" ")
-            } else if char == "\\" && inString {
-                escaped = true
                 result.append(" ")
-            } else if char == "\"" {
-                inString.toggle()
+                index += 2
+                while index < chars.count {
+                    if chars[index] == "*" && index + 1 < chars.count && chars[index + 1] == "/" {
+                        result.append(" ")
+                        result.append(" ")
+                        index += 2
+                        break
+                    }
+                    result.append(blank(chars[index]))
+                    index += 1
+                }
+            } else if char == "\"" || char == "'" {
+                let quote = char
+                // Interpolated strings keep their {expressions} visible to
+                // analysis; only the literal text is blanked.
+                let interpolated = quote == "\"" && result.last == "$"
                 result.append(" ")
+                index += 1
+                var braceDepth = 0
+                while index < chars.count {
+                    let current = chars[index]
+                    if current == "\\" && braceDepth == 0 {
+                        result.append(" ")
+                        if index + 1 < chars.count { result.append(blank(chars[index + 1])); index += 1 }
+                        index += 1
+                        continue
+                    }
+                    if interpolated && current == "{" && braceDepth == 0 {
+                        // {{ is an escaped brace in interpolated strings.
+                        if index + 1 < chars.count && chars[index + 1] == "{" {
+                            result.append(" ")
+                            result.append(" ")
+                            index += 2
+                            continue
+                        }
+                        braceDepth = 1
+                        result.append(" ")
+                        index += 1
+                        continue
+                    }
+                    if interpolated && braceDepth > 0 {
+                        if current == "{" { braceDepth += 1 }
+                        if current == "}" {
+                            braceDepth -= 1
+                            result.append(braceDepth == 0 ? " " : current)
+                            index += 1
+                            continue
+                        }
+                        result.append(current)
+                        index += 1
+                        continue
+                    }
+                    result.append(blank(current))
+                    index += 1
+                    if current == quote || current == "\n" { break }
+                }
             } else {
-                result.append(inString ? " " : char)
+                result.append(char)
+                index += 1
             }
         }
-        return result
+        return String(result)
     }
 }
 

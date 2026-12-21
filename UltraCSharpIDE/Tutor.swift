@@ -138,6 +138,14 @@ enum TutorAI {
             return "Скобки не сбалансированы: открывающих и закрывающих должно быть поровну. Иди от Main вниз и проверяй каждую пару { }."
         case "LOCAL002":
             return "Не найден Main — программе не с чего стартовать. Нужен static void Main() внутри класса."
+        case "LOCAL005":
+            return "Строка \(diagnostic.line): переменная объявлена, но нигде не используется. Либо используй её, либо удали — мёртвый код путает читателя."
+        case "LOCAL006":
+            return "Строка \(diagnostic.line): в условии стоит = вместо ==. Один знак присваивает значение, два сравнивают. Спроси себя: я проверяю или изменяю?"
+        case "LOCAL007":
+            return "Строка \(diagnostic.line): код после return, break, continue или throw в том же блоке никогда не выполнится. Перемести его выше или удали."
+        case "LOCAL008":
+            return "Строка \(diagnostic.line): пустой catch прячет ошибку. Выведи ex.Message — сначала узнай причину, потом решай, что делать."
         case "CS1002":
             return "Строка \(diagnostic.line): Roslyn говорит — не хватает точки с запятой ; в конце оператора."
         case "CS1513":
@@ -331,6 +339,10 @@ enum TutorHistory {
         case "LOCAL004": return "Скобки после namespace/class"
         case "LOCAL001": return "Несбалансированные скобки"
         case "LOCAL002": return "Нет метода Main"
+        case "LOCAL005": return "Неиспользуемая переменная"
+        case "LOCAL006": return "Присваивание в условии"
+        case "LOCAL007": return "Недостижимый код"
+        case "LOCAL008": return "Пустой catch"
         default: return code
         }
     }

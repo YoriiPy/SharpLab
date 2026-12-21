@@ -4,7 +4,7 @@
 
 SharpLab is local-first. The iPhone app must open, edit, analyse, complete, navigate, document, format and run supported C# without network. The server is an enhancement for full Roslyn diagnostics, full .NET execution and heavier analysis, never a requirement for ordinary work.
 
-No JIT is embedded in the app. No AI assistant is included.
+No JIT is embedded in the app. A local tutor AI is included for learning: it explains errors and style and does not generate ready-made code.
 
 ## Options compared
 

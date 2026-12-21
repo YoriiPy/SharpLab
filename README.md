@@ -27,7 +27,7 @@
 
 ## Текущее состояние
 
-Версия 3.6.0, 36 локальных self-tests, включая сценарий с видео: namespace Learn, Console.Write("Привет!") выводит Привет!, а пропуск точки с запятой даёт локальную диагностику и останавливает запуск. На реальном iPhone владельца новая версия ещё не проверена.
+Версия 3.7.0, 38 локальных self-tests, включая сценарий с видео: namespace Learn, Console.Write("Привет!") выводит Привет!, а пропуск точки с запятой даёт локальную диагностику и останавливает запуск. На реальном iPhone владельца новая версия ещё не проверена.
 
 ## Архитектура
 
@@ -72,4 +72,4 @@ GitHub Actions собирает unsigned IPA artifact. Для установки
 
 ## Local-first
 
-SharpLab works without internet: projects, editor, local IntelliSense, diagnostics, navigation, documentation, formatting, rename and local run of supported C# are on-device. The Roslyn server is an enhancement for full .NET analysis and execution when online. See ARCHITECTURE.md for the runtime comparison and roadmap. No JIT and no AI assistant are embedded.
+SharpLab works without internet: projects, editor, local IntelliSense, diagnostics, navigation, documentation, formatting, rename and local run of supported C# are on-device. The Roslyn server is an enhancement for full .NET analysis and execution when online. See ARCHITECTURE.md for the runtime comparison and roadmap. No JIT is embedded; the local tutor AI explains and teaches, it does not generate ready-made code.
