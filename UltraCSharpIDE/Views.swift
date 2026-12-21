@@ -1656,12 +1656,50 @@ struct WorkspaceView: View {
     }
 
     private func formatCode(_ source: String) -> String {
+        // Brace counting ignores strings, char literals and comments,
+        // so Console.WriteLine("}") does not break indentation.
         var level = 0
+        var inBlockComment = false
         return source.components(separatedBy: "\n").map { raw in
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("}") { level = max(0, level - 1) }
-            let formatted = String(repeating: "    ", count: level) + line
-            if line.hasSuffix("{") { level += 1 }
+            if line.isEmpty { return "" }
+            var opens = 0
+            var closes = 0
+            var inString = false
+            var inChar = false
+            var inLineComment = false
+            var previous: Character = " "
+            let chars = Array(line)
+            for index in chars.indices {
+                let char = chars[index]
+                let next: Character = index + 1 < chars.count ? chars[index + 1] : " "
+                if inLineComment { break }
+                if inBlockComment {
+                    if char == "*" && next == "/" { inBlockComment = false }
+                    previous = char
+                    continue
+                }
+                if inString {
+                    if char == "\"" && previous != "\\" { inString = false }
+                    previous = char
+                    continue
+                }
+                if inChar {
+                    if char == "'" && previous != "\\" { inChar = false }
+                    previous = char
+                    continue
+                }
+                if char == "/" && next == "/" { inLineComment = true; break }
+                if char == "/" && next == "*" { inBlockComment = true; previous = char; continue }
+                if char == "\"" { inString = true }
+                else if char == "'" { inChar = true }
+                else if char == "{" { opens += 1 }
+                else if char == "}" { closes += 1 }
+                previous = char
+            }
+            let indent = max(0, level - (line.hasPrefix("}") ? 1 : 0))
+            let formatted = String(repeating: "    ", count: indent) + line
+            level = max(0, level + opens - closes)
             return formatted
         }.joined(separator: "\n")
     }

@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 7.0.0
+- Formatter brace counting ignores strings, char literals and comments; empty lines stay empty.
+
 ## 6.9.0
 - Backend: file validation on diagnostics/complete/definition/references/rename endpoints, health version 6.9.0.
 - Backend token moved from settings.json to iOS Keychain with automatic migration of the existing token.
