@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 7.1.0
+- Local char.IsDigit/IsLetter/IsWhiteSpace/IsUpper/IsLower/ToUpper/ToLower, Convert.ToInt64/ToChar, long.Parse; Convert.ToInt32 clamps instead of trapping. New self-test (47 total).
+
 ## 7.0.0
 - Formatter brace counting ignores strings, char literals and comments; empty lines stay empty.
 

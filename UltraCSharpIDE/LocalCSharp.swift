@@ -163,7 +163,16 @@ enum LocalCSharp {
             MemberInfo("ToInt32", "method", "int ToInt32(object value)", "Преобразует в int"),
             MemberInfo("ToDouble", "method", "double ToDouble(object value)", "Преобразует в double"),
             MemberInfo("ToString", "method", "string ToString(object value)", "Преобразует в строку"),
-            MemberInfo("ToBoolean", "method", "bool ToBoolean(object value)", "Преобразует в bool")
+            MemberInfo("ToBoolean", "method", "bool ToBoolean(object value)", "Преобразует в bool"),
+            MemberInfo("ToInt64", "method", "long ToInt64(object value)", "Преобразует в long"),
+            MemberInfo("ToChar", "method", "char ToChar(object value)", "Преобразует в char")
+        ],
+        "char": [
+            MemberInfo("IsDigit", "method", "bool IsDigit(char c)", "Цифра ли символ"),
+            MemberInfo("IsLetter", "method", "bool IsLetter(char c)", "Буква ли символ"),
+            MemberInfo("IsWhiteSpace", "method", "bool IsWhiteSpace(char c)", "Пробельный ли символ"),
+            MemberInfo("ToUpper", "method", "char ToUpper(char c)", "Символ заглавным"),
+            MemberInfo("ToLower", "method", "char ToLower(char c)", "Символ строчным")
         ],
         "String": [
             MemberInfo("Empty", "field", "string Empty", "Пустая строка"),
@@ -819,6 +828,7 @@ enum LocalCSharp {
             ("Dictionary TryGetValue", "using System; using System.Collections.Generic; class P{static void Main(){var prices=new Dictionary<string,int>{{\"меч\",50}}; if(prices.TryGetValue(\"меч\", out var price)) Console.WriteLine(price); if(!prices.TryGetValue(\"щит\", out var missing)) Console.WriteLine(\"нет\");}}", "50\nнет"),
             ("TrimStart и TrimEnd", "using System; class P{static void Main(){string s=\"  SharpLab  \"; Console.WriteLine(s.TrimStart().TrimEnd());}}", "SharpLab"),
             ("int.MaxValue", "using System; class P{static void Main(){Console.WriteLine(int.MaxValue); Console.WriteLine(int.MinValue);}}", "2147483647\n-2147483648"),
+            ("char и Convert", "using System; class P{static void Main(){Console.WriteLine(char.IsDigit('7')); Console.WriteLine(char.ToUpper('a')); Console.WriteLine(Convert.ToInt64(\"42\") + 1);}}", "True\nA\n43"),
             ("double.NaN и Infinity", "using System; class P{static void Main(){Console.WriteLine(double.NaN); Console.WriteLine(double.PositiveInfinity); Console.WriteLine(double.MaxValue > 0);}}", "NaN\nInfinity\nTrue"),
             ("string.Empty", "using System; class P{static void Main(){string s=string.Empty; Console.WriteLine(s.Length);}}", "0"),
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
@@ -1565,8 +1575,31 @@ final class LocalInterpreter {
             default: return .null
             }
         }
-        if name == "Convert.ToInt32" || name == "int.Parse" {
-            return .int(Int(arguments.first?.number ?? 0))
+        if name == "Convert.ToInt32" || name == "Convert.ToInt64" || name == "int.Parse" || name == "long.Parse" {
+            let number = arguments.first?.number ?? 0
+            if number.isNaN { return .int(0) }
+            return .int(Int(min(max(number, Double(Int.min)), Double(Int.max))))
+        }
+        if name == "Convert.ToChar" {
+            if let text = arguments.first?.text, !text.isEmpty, Double(text) == nil {
+                return .string(String(text.first!))
+            }
+            let code = Int(min(max(arguments.first?.number ?? 0, 0), 0x10FFFF))
+            return .string(UnicodeScalar(code).map { String(Character($0)) } ?? "")
+        }
+        if name.hasPrefix("char.") || name.hasPrefix("Char.") {
+            let text = arguments.first?.text ?? ""
+            let char = text.first
+            switch String(name.split(separator: ".").last ?? "") {
+            case "IsDigit": return .bool(char?.isNumber ?? false)
+            case "IsLetter": return .bool(char?.isLetter ?? false)
+            case "IsWhiteSpace": return .bool(char?.isWhitespace ?? false)
+            case "IsUpper": return .bool(char?.isUppercase ?? false)
+            case "IsLower": return .bool(char?.isLowercase ?? false)
+            case "ToUpper": return .string(text.uppercased())
+            case "ToLower": return .string(text.lowercased())
+            default: return .null
+            }
         }
         if name == "Convert.ToDouble" || name == "double.Parse" {
             return .double(arguments.first?.number ?? 0)
