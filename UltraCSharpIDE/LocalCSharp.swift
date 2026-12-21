@@ -723,6 +723,9 @@ final class LocalInterpreter {
     }
 
     fileprivate func callFunction(name: String, arguments: [LocalValue], thisObject: LocalObject?) -> LocalValue {
+        if name == "Guid.NewGuid" {
+            return .string(UUID().uuidString.lowercased())
+        }
         if name == "Task.Delay" || name == "Thread.Sleep" {
             let milliseconds = min(2000, max(0, Int(arguments.first?.number ?? 0)))
             if milliseconds > 0 { Thread.sleep(forTimeInterval: Double(milliseconds) / 1000) }

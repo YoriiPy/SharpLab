@@ -52,3 +52,12 @@ No JIT is embedded in the app. No AI assistant is included.
 1. Expand the Swift local engine systematically: collections, control flow, classes, inheritance, exceptions, string/BCL surface, diagnostics and Quick Info.
 2. Keep every ordinary IDE function local: projects, session restore, templates, search, formatting, rename, documentation.
 3. Prototype .NET iOS interpreter plus Roslyn only as a separate branch with real-device measurements of IPA size, RAM, startup, analysis latency and user-code execution before considering migration.
+
+## Update from 2026-12-21 research
+
+- .NET 11: CoreCLR is the default MAUI runtime on Android/iOS; Mono is not supported for MAUI apps targeting .NET 11+.
+- iOS: JIT remains prohibited. CoreCLR uses composite full ReadyToRun plus an interpreter for code that was not precompiled. NativeAOT has no JIT/interpreter and no dynamic loading or Reflection.Emit, so it fits only the app shell, not user-code execution.
+- Android: local JIT execution of user IL is technically possible later; iOS user code is interpretation only.
+- Local Roslyn analysis is realistic on device because analysis is ordinary managed code; the cost is app size and RAM for Roslyn plus reference assemblies.
+- Server remains the place for untrusted code, NuGet, filesystem/network projects and isolation. SharpLab server run is bubblewrap-sandboxed without network.
+- Priorities stay: local analysis first, server run as reliable enhancement, Android JIT later, iOS interpreter, trimming/AOT only for the shell.

@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.1
-          name: SharpLab 2.0.1
-          body: "SharpLab latest — local await and Task.Delay support."
+          tag_name: v2.0.2
+          name: SharpLab 2.0.2
+          body: "SharpLab latest — Guid.NewGuid local support and .NET 11 architecture notes."
           files: SharpLab.ipa
