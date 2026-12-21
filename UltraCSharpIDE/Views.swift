@@ -280,6 +280,8 @@ struct WorkspaceView: View {
                 Button { command = .redo } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Повторить")
                 Button { command = .hideKeyboard } label: { Image(systemName: "keyboard.chevron.compact.down") }
                 Menu {
+                    Button { command = .duplicateLine } label: { Label("Дублировать строку", systemImage: "plus.square.on.square") }
+                    Button { command = .deleteLine } label: { Label("Удалить строку", systemImage: "trash") }
                     Button { command = .replaceAll(formatCode(text)) } label: { Label("Форматировать отступы", systemImage: "text.alignleft") }
                     Button { command = .replaceAll(LocalCSharp.quickFix(text: text)); status = "Локальные исправления применены" } label: { Label("Исправить локально", systemImage: "wrench.and.screwdriver") }
                     Button {

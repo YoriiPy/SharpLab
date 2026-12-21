@@ -10,6 +10,7 @@ enum EditorCommand: Equatable {
     case replaceRange(String, Int)
     case insertPair(String)
     case find(String)
+    case duplicateLine, deleteLine
 }
 
 struct CodeEditor: UIViewRepresentable {
@@ -205,6 +206,25 @@ struct CodeEditor: UIViewRepresentable {
             case .insertPair(let value):
                 view.insertText(value)
                 move(view, offset: -1)
+            case .duplicateLine:
+                let ns = view.text as NSString
+                let lineRange = ns.lineRange(for: NSRange(location: min(view.selectedRange.location, ns.length), length: 0))
+                let line = ns.substring(with: lineRange)
+                let insertAt = lineRange.location + lineRange.length
+                let insertion = line.hasSuffix("\n") ? line : "\n" + line
+                view.text = ns.replacingCharacters(in: NSRange(location: insertAt, length: 0), with: insertion)
+                parent.text = view.text
+                view.selectedRange = NSRange(location: insertAt + (insertion as NSString).length - lineRange.length, length: 0)
+                highlight(view)
+                parent.onTextChanged()
+            case .deleteLine:
+                let ns = view.text as NSString
+                let lineRange = ns.lineRange(for: NSRange(location: min(view.selectedRange.location, ns.length), length: 0))
+                view.text = ns.replacingCharacters(in: lineRange, with: "")
+                parent.text = view.text
+                view.selectedRange = NSRange(location: min(lineRange.location, (view.text as NSString).length), length: 0)
+                highlight(view)
+                parent.onTextChanged()
             case .find(let query):
                 guard !query.isEmpty else { break }
                 let ns = view.text as NSString

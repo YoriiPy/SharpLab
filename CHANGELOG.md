@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.5.3
+- Duplicate line and delete line editor commands in quick actions menu.
+
 ## 3.5.2
 - Tutor explains Roslyn CS1002/CS1513/CS0246/CS0103/CS1061/CS0029/CS0117/CS0120/CS0161/CS1525 in plain Russian.
 
