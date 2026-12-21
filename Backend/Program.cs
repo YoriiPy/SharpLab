@@ -115,7 +115,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "8.6.0",
+    version = "8.7.0",
     sandbox = sandboxAvailable,
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
@@ -462,16 +462,18 @@ app.MapPost("/api/codefix", (DiagnosticsRequest request) =>
     return Results.Ok(actions);
 });
 
-app.MapPost("/api/run", async (RunRequest request) =>
+app.MapPost("/api/run", async (RunRequest request, HttpContext context) =>
 {
     if (!ValidFiles(request.Files) || (request.Stdin?.Length ?? 0) > 64 * 1024)
         return Results.BadRequest(new { error = "Invalid run request" });
-    if (!await runSemaphore.WaitAsync(TimeSpan.FromSeconds(2))) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    if (!await runSemaphore.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted)) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+    deadline.CancelAfter(TimeSpan.FromSeconds(25));
     try
     {
     var stopwatch = Stopwatch.StartNew();
     var compilation = BuildCompilation(request.Files);
-    var diagnostics = ReadDiagnostics(compilation);
+    var diagnostics = ReadDiagnostics(compilation, deadline.Token);
     if (diagnostics.Any(x => x.Severity == "Error"))
     {
         return Results.Ok(new RunDto("", "Компиляция не удалась.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
@@ -486,7 +488,7 @@ app.MapPost("/api/run", async (RunRequest request) =>
         if (!runDllCache.TryGetValue(runKey, out var dllBytes))
         {
             using var memory = new MemoryStream();
-            var emit = compilation.Emit(memory);
+            var emit = compilation.Emit(memory, cancellationToken: deadline.Token);
             if (!emit.Success)
             {
                 return Results.Ok(new RunDto("", "Ошибка записи сборки.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
@@ -495,11 +497,11 @@ app.MapPost("/api/run", async (RunRequest request) =>
             if (runDllCache.Count > 64) runDllCache.Clear();
             runDllCache[runKey] = dllBytes;
         }
-        await File.WriteAllBytesAsync(dllPath, dllBytes);
+        await File.WriteAllBytesAsync(dllPath, dllBytes, deadline.Token);
 
         var runtimeMajor = Environment.Version.Major;
         var runtimeConfig = "{\"runtimeOptions\":{\"tfm\":\"net" + runtimeMajor + ".0\",\"framework\":{\"name\":\"Microsoft.NETCore.App\",\"version\":\"" + runtimeMajor + ".0.0\"}}}";
-        await File.WriteAllTextAsync(Path.Combine(directory, "UserProgram.runtimeconfig.json"), runtimeConfig);
+        await File.WriteAllTextAsync(Path.Combine(directory, "UserProgram.runtimeconfig.json"), runtimeConfig, deadline.Token);
 
         if (requireSandbox && !sandboxAvailable)
             return Results.Ok(new RunDto("", "Не запущено: песочница недоступна.", 1, (int)stopwatch.ElapsedMilliseconds, diagnostics));
@@ -586,6 +588,10 @@ app.MapPost("/api/run", async (RunRequest request) =>
     {
         try { Directory.Delete(directory, recursive: true); } catch { }
     }
+    }
+    catch (OperationCanceledException)
+    {
+        return Results.Ok(new RunDto("", "Остановлено: общий дедлайн запуска (25 секунд).", 124, 25000, Array.Empty<DiagnosticDto>()));
     }
     finally { runSemaphore.Release(); }
 });

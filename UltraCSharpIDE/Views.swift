@@ -79,10 +79,10 @@ struct HomeView: View {
             .searchable(text: $search, prompt: "Поиск проектов")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { showingSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Настройки")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingCreate = true } label: { Image(systemName: "plus") }
+                    Button { showingCreate = true } label: { Image(systemName: "plus") }.accessibilityLabel("Новый проект")
                 }
             }
             .alert("Новый проект", isPresented: $showingCreate) {
@@ -1088,7 +1088,7 @@ struct WorkspaceView: View {
                 Text("✕\(diagnostics.filter { $0.severity == "Error" }.count) ⚠\(diagnostics.filter { $0.severity != "Error" }.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(diagnostics.contains { $0.severity == "Error" } ? .red : .secondary)
-                Button { splitConsole = false } label: { Image(systemName: "xmark.circle.fill") }
+                Button { splitConsole = false } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Закрыть консоль")
                     .accessibilityLabel("Закрыть панель консоли")
             }
             .padding(.horizontal, 10)
@@ -1182,7 +1182,7 @@ struct WorkspaceView: View {
                     Button("Импорт") { showImporter = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingNewFile = true } label: { Image(systemName: "plus") }
+                    Button { showingNewFile = true } label: { Image(systemName: "plus") }.accessibilityLabel("Новый файл")
                 }
             }
         }
@@ -1689,7 +1689,7 @@ struct WorkspaceView: View {
             locations = definition
                 ? LocalCSharp.definition(files: sourcePayloads(), text: text, cursor: cursor)
                 : LocalCSharp.references(files: sourcePayloads(), text: text, cursor: cursor)
-            status = locations.isEmpty ? "Локально не найдено" : "Локально найдено мест: \(locations.count)"
+            status = locations.isEmpty ? (definition ? "Локально не найдено" : "Совпадений в тексте нет") : (definition ? "Локально найдено мест: \(locations.count)" : "Совпадений в тексте: \(locations.count)")
             return
         }
         let client = BackendClient(baseURL: store.settings.backendURL, token: store.settings.backendToken)
@@ -1707,7 +1707,7 @@ struct WorkspaceView: View {
             locations = definition
                 ? LocalCSharp.definition(files: sourcePayloads(), text: text, cursor: cursor)
                 : LocalCSharp.references(files: sourcePayloads(), text: text, cursor: cursor)
-            status = locations.isEmpty ? "Локально не найдено" : "Локально найдено мест: \(locations.count)"
+            status = locations.isEmpty ? (definition ? "Локально не найдено" : "Совпадений в тексте нет") : (definition ? "Локально найдено мест: \(locations.count)" : "Совпадений в тексте: \(locations.count)")
         }
     }
 

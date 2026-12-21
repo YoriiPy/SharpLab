@@ -1,5 +1,11 @@
 # SharpLab changelog
 
+## 8.7.0
+- Local references are honestly labelled as text matches until the server confirms semantic references.
+- VoiceOver labels for settings, new project, new file and close-console buttons.
+- Server run has a 25 second overall deadline covering diagnostics, emit and file writes, linked to client disconnect.
+- Removed committed Python bytecode and expanded .gitignore.
+
 ## 8.6.0
 - Session restore uses saved line and column, not only a raw offset.
 - Vec3 learning vector locally: x/y/z, Length, Normalized, Distance, Dot, Cross, completions, documentation and a self-test. It is not UnityEngine.
