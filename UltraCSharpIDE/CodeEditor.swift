@@ -92,6 +92,21 @@ struct CodeEditor: UIViewRepresentable {
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             let pairs: [String: String] = ["{": "}", "(": ")", "[": "]", "\"": "\""]
+            let nsText = textView.text as NSString
+            // Overtype auto-inserted closing bracket instead of duplicating it
+            if range.length == 0, [")", "]", "}"].contains(text),
+               range.location < nsText.length,
+               nsText.substring(with: NSRange(location: range.location, length: 1)) == text {
+                textView.selectedRange = NSRange(location: range.location + 1, length: 0)
+                return false
+            }
+            // Wrap selection in pair instead of replacing it
+            if range.length > 0, let closing = pairs[text] {
+                let selected = nsText.substring(with: range)
+                textView.insertText(text + selected + closing)
+                textView.selectedRange = NSRange(location: range.location + 1, length: range.length)
+                return false
+            }
             if let closing = pairs[text] {
                 textView.insertText(text + closing)
                 if let selected = textView.selectedTextRange,

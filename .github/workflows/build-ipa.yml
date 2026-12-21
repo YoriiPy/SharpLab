@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.5.0
-          name: SharpLab 2.5.0
-          body: "SharpLab latest — audit P0 fixes: keyword boundaries, Length/Count, comparison assignment, Russian keyboard, line number gutter."
+          tag_name: v2.5.1
+          name: SharpLab 2.5.1
+          body: "SharpLab latest — bracket overtype and wrap selection in editor."
           files: SharpLab.ipa
