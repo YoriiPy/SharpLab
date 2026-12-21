@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 7.3.0
+- Local rename matches on blanked text: symbol mentions inside strings and comments are no longer renamed. New self-test (48 total).
+
 ## 7.2.0
 - Tutor: +3 dictionary topics (checked property, indexer, recursion), +6 quiz questions. ARCHITECTURE/COVERAGE updated to 6.x-7.x state.
 

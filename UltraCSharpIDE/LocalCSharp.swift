@@ -727,7 +727,21 @@ enum LocalCSharp {
         guard !oldName.isEmpty, !newName.isEmpty,
               let regex = try? NSRegularExpression(pattern: "\\b" + NSRegularExpression.escapedPattern(for: oldName) + "\\b") else { return files }
         return files.map { file in
-            SourcePayload(path: file.path, text: regex.stringByReplacingMatches(in: file.text, range: NSRange(file.text.startIndex..., in: file.text), withTemplate: newName))
+            // Match on blanked text so mentions inside strings/comments
+            // are not renamed; offsets are preserved by the blanking.
+            let stripped = stripStringsAndComments(file.text)
+            let matches = regex.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped))
+            guard !matches.isEmpty else { return file }
+            var result = file.text
+            for match in matches.reversed() {
+                guard let strippedRange = Range(match.range, in: stripped) else { continue }
+                let startOffset = stripped.distance(from: stripped.startIndex, to: strippedRange.lowerBound)
+                let length = stripped.distance(from: strippedRange.lowerBound, to: strippedRange.upperBound)
+                let start = result.index(result.startIndex, offsetBy: startOffset)
+                let end = result.index(start, offsetBy: length)
+                result.replaceSubrange(start..<end, with: newName)
+            }
+            return SourcePayload(path: file.path, text: result)
         }
     }
 
@@ -871,6 +885,8 @@ enum LocalCSharp {
         results.append(("Environment локально", run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){Console.WriteLine(Environment.MachineName + Environment.NewLine + (Environment.ProcessorCount > 0));}}")], stdin: "").stdout.contains("iPhone"), "MachineName/NewLine/ProcessorCount"))
         results.append(("Диагностики LOCAL009-010", semicolonCodes.contains("LOCAL009") && semicolonCodes.contains("LOCAL010"), semicolonCodes.sorted().joined(separator: ", ")))
         results.append(("Комментарий не ошибка", !commentDiagnostics.contains { $0.severity == "Error" }, "\(commentDiagnostics.count) диагностик"))
+        let renamed = rename(files: [SourcePayload(path: "Program.cs", text: "class Player { } // Player в комментарии\nclass P { static void Main() { var p = new Player(); Console.WriteLine(\"Player\"); } }")], oldName: "Player", newName: "Hero").first?.text ?? ""
+        results.append(("Rename не трогает строки", renamed.contains("class Hero") && renamed.contains("new Hero()") && renamed.contains("\"Player\"") && renamed.contains("// Player"), renamed))
         return results
     }
 
