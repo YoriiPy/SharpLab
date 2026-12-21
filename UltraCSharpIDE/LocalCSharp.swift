@@ -889,8 +889,8 @@ enum LocalCSharp {
         results.append(("Диагностики LOCAL009-010", semicolonCodes.contains("LOCAL009") && semicolonCodes.contains("LOCAL010"), semicolonCodes.sorted().joined(separator: ", ")))
         results.append(("Комментарий не ошибка", !commentDiagnostics.contains { $0.severity == "Error" }, "\(commentDiagnostics.count) диагностик"))
         let renamed = rename(files: [SourcePayload(path: "Program.cs", text: "class Player { } // Player в комментарии\nclass P { static void Main() { var p = new Player(); Console.WriteLine(\"Player\"); } }")], oldName: "Player", newName: "Hero").first?.text ?? ""
-        let fixed = quickFix(text: "using System;\nclass P { static void Main() { int x = 1; if (x.ToString().Contains(\"1\")) { Console.WriteLine(x) } } }")
-        results.append(("QuickFix не ставит ; после if", fixed.contains("if (x.ToString().Contains(\"1\")) {") && fixed.contains("Console.WriteLine(x);"), fixed))
+        let fixed = quickFix(text: "using System;\nclass P\n{\n    static void Main()\n    {\n        int x = 1;\n        if (x.ToString().Contains(\"1\"))\n        {\n            Console.WriteLine(x)\n        }\n    }\n}")
+        results.append(("QuickFix не ставит ; после if", fixed.contains("if (x.ToString().Contains(\"1\"))\n") && !fixed.contains("Contains(\"1\"));") && fixed.contains("Console.WriteLine(x);"), fixed))
         results.append(("Rename не трогает строки", renamed.contains("class Hero") && renamed.contains("new Hero()") && renamed.contains("\"Player\"") && renamed.contains("// Player"), renamed))
         return results
     }

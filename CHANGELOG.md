@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 7.4.1
+- Fix QuickFix self-test input to a realistic multiline program.
+
 ## 7.4.0
 - QuickFix no longer appends ; after if/while/for/foreach/switch/catch/else/using lines or comments. New self-test (49 total).
 
