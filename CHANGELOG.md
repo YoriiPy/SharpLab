@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 7.2.0
+- Tutor: +3 dictionary topics (checked property, indexer, recursion), +6 quiz questions. ARCHITECTURE/COVERAGE updated to 6.x-7.x state.
+
 ## 7.1.0
 - Local char.IsDigit/IsLetter/IsWhiteSpace/IsUpper/IsLower/ToUpper/ToLower, Convert.ToInt64/ToChar, long.Parse; Convert.ToInt32 clamps instead of trapping. New self-test (47 total).
 

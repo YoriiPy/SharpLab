@@ -6,6 +6,9 @@ Thematic checklist only. No book text is copied into the app or repository.
 - Variables, types, operators, if/else, switch, loops: local interpreter yes
 - Methods, parameters, return: yes
 - Strings and interpolation: yes, expanding
+- Constants int/long/double MaxValue/MinValue, NaN/Infinity, string.Empty: local yes
+- char.IsDigit/IsLetter/ToUpper, Convert.ToInt64/ToChar: local yes
+- Environment.MachineName/UserName/OSVersion/ProcessorCount/NewLine: local yes
 - Arrays: yes
 
 ## OOP

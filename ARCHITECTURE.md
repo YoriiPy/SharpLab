@@ -11,7 +11,7 @@ No JIT is embedded in the app. A local tutor AI is included for learning: it exp
 ### Native Swift local engine (current, shipping)
 
 - Compatibility: fully compatible with iOS sandbox and W^X; pure interpretation, no dynamic native code.
-- Size: current IPA is about 0.33 MB.
+- Size: current IPA is about 0.87 MB (6.9.0), still sub-megabyte.
 - RAM: editor plus parser/interpreter state; no second runtime.
 - Speed: instant startup, local completions immediately, interpreter is slower than native code for heavy loops.
 - Coverage: growing C# subset and local project analysis; not full Roslyn semantics and not full .NET BCL.
@@ -74,3 +74,13 @@ No JIT is embedded in the app. A local tutor AI is included for learning: it exp
 - Server: full Roslyn compiler plus .NET JIT in bubblewrap sandbox without network.
 - Mode choice is automatic and not shown as a switch in the working interface: supported subset runs locally, full or heavy code goes to the server compiler, offline falls back to local.
 - This is not a hidden JIT bypass and is not masked from review.
+
+## Update 2026-12-21 evening (6.x-7.x)
+
+- Custom colorful C# keyboard as inputView replaces the system keyboard: symbol strip with swipe-up alternatives, Лат/Код/Рус layer cycle, caps lock, Tab snippet expansion, space-swipe cursor, long-press symbols and delete-word with repeat, size presets Компакт/Обычная/Крупная.
+- 19 themes (Rider, VS Code, Visual Studio, Solarized, Monokai, Dracula, Nord, One Dark, GitHub, SharpLab Neon/Ocean/Sunset/Forest/Mono/Dark/Light, Horror Ink) recolor editor tokens, keyboard, panels, status bar and IntelliSense together; live preview in settings.
+- Landscape IDE: one-line top bar, methods strip, split code+console, focus mode; portrait IntelliSense popup is about 5 rows of 36pt with context ranking (WriteLine first after Console., exceptions demoted), signature help is a fixed 32pt strip.
+- Editor highlight results are cached by text/theme/font/cursor line; cursor moves inside a line do not rerun token regexes.
+- Local tutor AI: style score, error history, weakest-area mini-task, quiz with Знал/Не знал stats and weakest-question selection. No ready-made code generation.
+- Backend token is stored in iOS Keychain; server endpoints validate file payloads; user code runs in a bwrap sandbox without network, separate dotnet process with RyuJIT flags.
+- Local numeric safety: NaN/Infinity formatting like C#, unchecked integer wrap instead of Swift traps, clamped conversions.

@@ -84,6 +84,9 @@ enum TutorAI {
         TutorKnowledge(term: "Queue и Stack", signature: "Queue<int> q = new();", explanation: "Queue — очередь, первый вошёл, первый вышел. Stack — стопка, последний вошёл, первый вышел.", example: "q.Enqueue(1); int first = q.Dequeue();", mistake: "Путать порядок Dequeue и Pop.", question: "Для каких задач нужна очередь, а для каких стопка?"),
         TutorKnowledge(term: "HashSet", signature: "HashSet<int> ids = new();", explanation: "Множество уникальных значений с быстрой проверкой Contains.", example: "ids.Add(42);", mistake: "Ждать от HashSet порядка элементов как у List.", question: "Где уникальность важнее порядка?"),
         TutorKnowledge(term: "record и tuple", signature: "(int x, int y) point = (3, 4);", explanation: "Короткие контейнеры данных. Tuple для пары значений, record для неизменяемых данных.", example: "var point = (x: 3, y: 4);", mistake: "Использовать tuple там, где нужен полноценный класс с поведением.", question: "Когда пары чисел хватает, а когда нужен класс?"),
+        TutorKnowledge(term: "свойство с проверкой", signature: "public int Health { get => health; set => health = Math.Clamp(value, 0, 100); }", explanation: "Свойство может проверять запись: здоровье никогда не уйдёт ниже 0 и выше 100, кто бы ни присваивал.", example: "player.Health = 999; // станет 100", mistake: "В set присваивать самому свойству вместо скрытого поля — бесконечная рекурсия.", question: "Какие значения Health вообще допустимы в твоей игре?"),
+        TutorKnowledge(term: "индексатор", signature: "public int this[int index] { get { return items[index]; } }", explanation: "Позволяет обращаться к объекту как к массиву: inventory[0].", example: "string first = inventory[0];", mistake: "Делать индексатор без проверки границ индекса.", question: "Что должно произойти при inventory[999]?"),
+        TutorKnowledge(term: "рекурсия", signature: "int Fact(int n) { return n <= 1 ? 1 : n * Fact(n - 1); }", explanation: "Метод вызывает сам себя с меньшей задачей. Обязательно условие остановки, иначе стек переполнится.", example: "Console.WriteLine(Fact(5)); // 120", mistake: "Забыть базовый случай: рекурсия никогда не остановится.", question: "Какая строка в твоей рекурсии приближает остановку?"),
         TutorKnowledge(term: "делегат и событие", signature: "event Action OnDeath;", explanation: "Способ сообщить другим частям кода: «что-то случилось», не зная, кто слушает.", example: "OnDeath?.Invoke();", mistake: "Вызывать событие без проверки на null.", question: "Кто должен узнать о смерти игрока в твоей игре?")
     ]
 
@@ -107,7 +110,13 @@ enum TutorAI {
         ("Что вернёт \"Привет\".Length?", "6", "Length считает символы строки."),
         ("Зачем нужен out в int.TryParse(text, out var n)?", "Метод возвращает bool и дополнительно кладёт число в n", "out позволяет методу отдать второй результат через переменную."),
         ("Что случится при list[10], если в списке 3 элемента?", "Исключение ArgumentOutOfRangeException", "Индекс обязан быть от 0 до Count - 1."),
-        ("Чем свойство { get; set; } лучше публичного поля?", "Можно добавить проверку в set позже", "Снаружи выглядит как поле, внутри можно контролировать запись.")
+        ("Чем свойство { get; set; } лучше публичного поля?", "Можно добавить проверку в set позже", "Снаружи выглядит как поле, внутри можно контролировать запись."),
+        ("Что выведет Console.WriteLine(2 + 3 * 4);", "14", "Умножение сильнее сложения: сначала 3 * 4 = 12."),
+        ("Чем Dictionary лучше List для цен магазина?", "Поиск по имени-ключу сразу, без перебора", "List пришлось бы сканировать целиком ради одной цены."),
+        ("Что делает continue в цикле?", "Пропускает остаток текущего круга", "break выходит из цикла полностью, continue только круг."),
+        ("Почему int health = 100.5; не скомпилируется?", "100.5 это double, в int не помещается без приведения", "Нужен double health или явный (int)100.5 с потерей дробной части."),
+        ("Что вернёт Math.Max(3, 7) + Math.Min(3, 7)?", "10", "Max даёт 7, Min даёт 3, сумма 10."),
+        ("Зачем enum вместо int для состояния врага?", "Имена вместо магических чисел, компилятор ловит опечатки", "EnemyState.Attack читается, а state = 3 ничего не объясняет.")
     ]
 
     static let patterns: [(name: String, idea: String, question: String)] = [
