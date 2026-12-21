@@ -433,7 +433,15 @@ struct WorkspaceView: View {
     @State private var showMethodsStrip = false
     @State private var outlineFilter = ""
     @State private var jumpStack: [Int] = []
+    @State private var cachedOutline: [(name: String, line: Int, icon: String, kind: String)] = []
+    @State private var cachedLineCount = 1
+    @State private var cachedLine = 1
+    @State private var cachedColumn = 1
     @Environment(\.dismiss) private var dismissWorkspace
+
+    private static let outlineDeclarationRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|sealed|abstract|partial|\s)*(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)"#)
+    private static let outlineMethodRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)"#)
+    private static let outlinePropertyRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|\s)*(?:int|double|float|bool|string|char|long|[A-Z][A-Za-z0-9_<>]*)\s+([A-Z][A-Za-z0-9_]*)\s*\{\s*(?:get|set)"#)
 
     var body: some View {
         GeometryReader { geometry in
@@ -548,6 +556,7 @@ struct WorkspaceView: View {
             saveCurrent(force: true)
             saveSession()
         }
+        .onChange(of: cursor) { _, _ in refreshCursorCache() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background || phase == .inactive {
                 saveCurrent(force: true)
@@ -796,7 +805,7 @@ struct WorkspaceView: View {
     }
 
     private var lineNumbers: some View {
-        let count = min(2000, max(1, text.components(separatedBy: "\n").count))
+        let count = min(2000, max(1, cachedLineCount))
         return Text((1...count).map(String.init).joined(separator: "\n"))
             .font(.system(size: store.settings.fontSize, design: .monospaced))
             .lineSpacing(store.settings.fontSize * 0.21)
@@ -810,7 +819,7 @@ struct WorkspaceView: View {
 
     private var errorStrip: some View {
         GeometryReader { geometry in
-            let totalLines = max(1, text.components(separatedBy: "\n").count)
+            let totalLines = max(1, cachedLineCount)
             ZStack(alignment: .topTrailing) {
                 ForEach(diagnostics.filter { $0.path == current?.relativePath }) { item in
                     Button { command = .goToLine(item.line) } label: {
@@ -888,27 +897,43 @@ struct WorkspaceView: View {
         .background(store.settings.theme.panel.color)
     }
 
-    private var currentLine: Int {
+    private var currentLine: Int { cachedLine }
+    private var currentColumn: Int { cachedColumn }
+
+    private func refreshCursorCache() {
         let ns = text as NSString
         let safe = max(0, min(cursor, ns.length))
-        return ns.substring(to: safe).components(separatedBy: "\n").count
+        var line = 1
+        var lineStart = 0
+        var index = 0
+        while index < safe {
+            if ns.character(at: index) == 10 {
+                line += 1
+                lineStart = index + 1
+            }
+            index += 1
+        }
+        cachedLine = line
+        cachedColumn = safe - lineStart + 1
     }
 
-    private var currentColumn: Int {
-        let ns = text as NSString
-        let safe = max(0, min(cursor, ns.length))
-        let before = ns.substring(to: safe)
-        return ((before.components(separatedBy: "\n").last as NSString?)?.length ?? 0) + 1
+    private func refreshOutlineCache() {
+        cachedLineCount = max(1, text.components(separatedBy: "\n").count)
+        cachedOutline = computeOutlineSymbols()
+        refreshCursorCache()
     }
 
-    private var outlineSymbols: [(name: String, line: Int, icon: String, kind: String)] {
+    private var outlineSymbols: [(name: String, line: Int, icon: String, kind: String)] { cachedOutline }
+
+    private func computeOutlineSymbols() -> [(name: String, line: Int, icon: String, kind: String)] {
         var result: [(String, Int, String, String)] = []
         let declarationPattern = #"^\s*(?:public|private|protected|internal|static|sealed|abstract|partial|\s)*(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)"#
         let methodPattern = #"^\s*(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)"#
         let propertyPattern = #"^\s*(?:public|private|protected|internal|static|\s)*(?:int|double|float|bool|string|char|long|[A-Z][A-Za-z0-9_<>]*)\s+([A-Z][A-Za-z0-9_]*)\s*\{\s*(?:get|set)"#
-        let declarationRegex = try? NSRegularExpression(pattern: declarationPattern)
-        let methodRegex = try? NSRegularExpression(pattern: methodPattern)
-        let propertyRegex = try? NSRegularExpression(pattern: propertyPattern)
+        let declarationRegex = Self.outlineDeclarationRegex
+        let methodRegex = Self.outlineMethodRegex
+        let propertyRegex = Self.outlinePropertyRegex
+        _ = declarationPattern; _ = methodPattern; _ = propertyPattern
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
             if let regex = declarationRegex,
                let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
@@ -1564,6 +1589,7 @@ struct WorkspaceView: View {
     }
 
     private func scheduleAnalysis() {
+        refreshOutlineCache()
         dirty = true
         completionsDismissed = false
         analysisTask?.cancel()

@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 8.28.0
+- Производительность интерфейса: структура файла, число строк и позиция курсора кэшируются и пересчитываются только при изменении текста/курсора, а не на каждый скролл и перерисовку; хлебные крошки, полоса методов, номера строк и полоса ошибок читают кэш; regex структуры компилируются один раз.
+
 ## 8.27.0
 - Локальный C#: LINQ-цепочки на вычисленной коллекции — Where/Select/OrderBy/OrderByDescending/Any/All/First/FirstOrDefault/Last/LastOrDefault/Count/Sum/Average/Min/Max/ToList/ToArray/Skip/Take/Distinct/Reverse, сортировка по строковому ключу. Циклы while/for/foreach без фигурных скобок и for(;;) с пустыми частями. Foreach по Dictionary отдаёт пару Key/Value.
 - Self-tests: 84.
