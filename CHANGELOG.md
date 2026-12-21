@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.3.0
+- VM program counter, jumps, storeVar.
+
 ## 3.2.x
 - Local analysis immediately, highlight debounce 16ms, cached regexes, VM tests.
 
