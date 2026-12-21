@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.8.0
+- Local Dictionary.TryGetValue with out var, string TrimStart/TrimEnd, Math Log/Exp/Sin/Cos/Tan, List.AddRange; IntelliSense and self-tests updated.
+
 ## 3.7.0
 - Correct string/comment blanking for analysis: code mentioned in strings or comments no longer creates false diagnostics, interpolated expressions stay visible.
 - New local diagnostics LOCAL006 assignment in condition, LOCAL007 unreachable code, LOCAL008 empty catch; tutor explains LOCAL005-LOCAL008 in plain Russian.

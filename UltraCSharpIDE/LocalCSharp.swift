@@ -135,6 +135,11 @@ enum LocalCSharp {
             MemberInfo("Ceiling", "method", "double Ceiling(double value)", "Округление вверх"),
             MemberInfo("Clamp", "method", "double Clamp(double value, double min, double max)", "Ограничивает значение диапазоном"),
             MemberInfo("Sign", "method", "int Sign(double value)", "Знак числа: -1, 0 или 1"),
+            MemberInfo("Log", "method", "double Log(double value)", "Натуральный логарифм"),
+            MemberInfo("Exp", "method", "double Exp(double value)", "e в степени value"),
+            MemberInfo("Sin", "method", "double Sin(double angle)", "Синус угла в радианах"),
+            MemberInfo("Cos", "method", "double Cos(double angle)", "Косинус угла в радианах"),
+            MemberInfo("Tan", "method", "double Tan(double angle)", "Тангенс угла в радианах"),
             MemberInfo("PI", "field", "double PI", "Число пи"),
             MemberInfo("E", "field", "double E", "Число e")
         ],
@@ -181,10 +186,14 @@ enum LocalCSharp {
             MemberInfo("StartsWith", "method", "bool StartsWith(string value)", "Начинается ли с подстроки"),
             MemberInfo("EndsWith", "method", "bool EndsWith(string value)", "Заканчивается ли подстрокой"),
             MemberInfo("IndexOf", "method", "int IndexOf(string value)", "Позиция подстроки или -1"),
-            MemberInfo("PadLeft", "method", "string PadLeft(int width)", "Дополняет слева пробелами")
+            MemberInfo("PadLeft", "method", "string PadLeft(int width)", "Дополняет слева пробелами"),
+            MemberInfo("TrimStart", "method", "string TrimStart()", "Убирает пробелы слева"),
+            MemberInfo("TrimEnd", "method", "string TrimEnd()", "Убирает пробелы справа"),
+            MemberInfo("PadRight", "method", "string PadRight(int width)", "Дополняет справа пробелами")
         ],
         "List": [
             MemberInfo("Add", "method", "void Add(T item)", "Добавляет элемент в конец"),
+            MemberInfo("AddRange", "method", "void AddRange(IEnumerable<T> items)", "Добавляет сразу несколько элементов"),
             MemberInfo("Remove", "method", "bool Remove(T item)", "Удаляет элемент, true если был"),
             MemberInfo("RemoveAt", "method", "void RemoveAt(int index)", "Удаляет по индексу"),
             MemberInfo("Insert", "method", "void Insert(int index, T item)", "Вставляет по индексу"),
@@ -204,6 +213,7 @@ enum LocalCSharp {
             MemberInfo("Add", "method", "void Add(TKey key, TValue value)", "Добавляет пару ключ-значение"),
             MemberInfo("Remove", "method", "bool Remove(TKey key)", "Удаляет по ключу"),
             MemberInfo("ContainsKey", "method", "bool ContainsKey(TKey key)", "Есть ли ключ"),
+            MemberInfo("TryGetValue", "method", "bool TryGetValue(TKey key, out TValue value)", "Безопасно читает значение по ключу"),
             MemberInfo("ContainsValue", "method", "bool ContainsValue(TValue value)", "Есть ли значение"),
             MemberInfo("Clear", "method", "void Clear()", "Очищает словарь"),
             MemberInfo("Count", "property", "int Count { get; }", "Количество пар"),
@@ -767,6 +777,9 @@ enum LocalCSharp {
             ("VM приоритет", "using System; class P{static void Main(){Console.WriteLine(2+3*4);}}", "14"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB"),
             ("ex.Message", "using System; class P{static void Main(){try{throw new Exception(\"boom\");}catch(Exception ex){Console.WriteLine(ex.Message);}}}", "boom"),
+            ("Dictionary TryGetValue", "using System; using System.Collections.Generic; class P{static void Main(){var prices=new Dictionary<string,int>{{\"меч\",50}}; if(prices.TryGetValue(\"меч\", out var price)) Console.WriteLine(price); if(!prices.TryGetValue(\"щит\", out var missing)) Console.WriteLine(\"нет\");}}", "50\nнет"),
+            ("TrimStart и TrimEnd", "using System; class P{static void Main(){string s=\"  SharpLab  \"; Console.WriteLine(s.TrimStart().TrimEnd());}}", "SharpLab"),
+            ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
         var results = cases.map { name, code, expected in
@@ -1414,6 +1427,25 @@ final class LocalInterpreter {
                 return .double(result)
             }
         }
+        // dictionary.TryGetValue(key, out var value)
+        if expression.contains("TryGetValue") {
+            let pattern = #"([A-Za-z_][A-Za-z0-9_]*)\.TryGetValue\(\s*(.+),\s*out\s+(?:var\s+|[A-Za-z_][A-Za-z0-9_<>]*\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)"#
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: expression, range: NSRange(expression.startIndex..., in: expression)),
+               let dictRange = Range(match.range(at: 1), in: expression),
+               let keyRange = Range(match.range(at: 2), in: expression),
+               let nameRange = Range(match.range(at: 3), in: expression) {
+                let dictName = String(expression[dictRange])
+                let key = evaluate(String(expression[keyRange]), env: &env, thisObject: thisObject).text
+                let varName = String(expression[nameRange])
+                if case .dictionary(let values) = env[dictName] ?? .null, let found = values[key] {
+                    env[varName] = found
+                    return .bool(true)
+                }
+                env[varName] = .null
+                return .bool(false)
+            }
+        }
         // int.TryParse(text, out var n) / double.TryParse(text, out n)
         if expression.contains("TryParse") {
             let pattern = #"(int|double)\.TryParse\(\s*(.+),\s*out\s+(?:var\s+|int\s+|double\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\)"#
@@ -1478,6 +1510,11 @@ final class LocalInterpreter {
             case "Sign": return .int((values.first ?? 0) > 0 ? 1 : ((values.first ?? 0) < 0 ? -1 : 0))
             case "Truncate": return .double((values.first ?? 0).rounded(.towardZero))
             case "Clamp": return .double(min(max(values.first ?? 0, values.dropFirst().first ?? 0), values.dropFirst(2).first ?? 0))
+            case "Log": return .double(log(values.first ?? 0))
+            case "Exp": return .double(exp(values.first ?? 0))
+            case "Sin": return .double(sin(values.first ?? 0))
+            case "Cos": return .double(cos(values.first ?? 0))
+            case "Tan": return .double(tan(values.first ?? 0))
             default: return .null
             }
         }
@@ -1531,6 +1568,8 @@ final class LocalInterpreter {
                     case "ToUpper": return .string(text.uppercased())
                     case "ToLower": return .string(text.lowercased())
                     case "Trim": return .string(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    case "TrimStart": return .string(String(text.drop(while: { $0.isWhitespace })))
+                    case "TrimEnd": return .string(String(text.reversed().drop(while: { $0.isWhitespace }).reversed()))
                     case "IndexOf": return .int(text.range(of: arguments.first?.text ?? "")?.lowerBound.utf16Offset(in: text) ?? -1)
                     case "Substring":
                         let start = max(0, min(text.count, Int(arguments.first?.number ?? 0)))
@@ -1581,6 +1620,9 @@ final class LocalInterpreter {
                     switch member {
                     case "Add":
                         if let value = arguments.first { values.append(value) }
+                        lastEnvUpdate = (parts[0], .array(values)); return .null
+                    case "AddRange":
+                        if case .array(let extra) = arguments.first ?? .null { values += extra }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "Remove":
                         if let index = values.firstIndex(where: { $0.text == arguments.first?.text }) {
