@@ -101,7 +101,11 @@ enum LocalCSharp {
         "Random": ["Next", "NextDouble"],
         "string": ["Length", "Contains", "Replace", "ToUpper", "ToLower", "Trim", "Substring", "Split", "StartsWith", "EndsWith", "IndexOf"],
         "List": ["Add", "Remove", "Contains", "Clear", "Count", "IndexOf", "Sort"],
-        "Dictionary": ["Add", "Remove", "ContainsKey", "ContainsValue", "Clear", "Count", "Keys", "Values"]
+        "Dictionary": ["Add", "Remove", "ContainsKey", "ContainsValue", "Clear", "Count", "Keys", "Values"],
+        "HashSet": ["Add", "Remove", "Contains", "Clear", "Count"],
+        "Queue": ["Enqueue", "Dequeue", "Peek", "Clear", "Count"],
+        "Stack": ["Push", "Pop", "Peek", "Clear", "Count"],
+        "StringBuilder": ["Append", "AppendLine", "ToString", "Length"]
     ]
 
     static func completions(files: [SourcePayload], currentPath: String, text: String, cursor: Int) -> [CompletionItem] {
@@ -284,6 +288,8 @@ enum LocalCSharp {
             ("Класс и наследование", "using System; class A{public int Hp{get;set;} public void Heal(){Hp+=10;}} class B:A{} class P{static void Main(){var b=new B{Hp=50}; b.Heal(); Console.WriteLine(b.Hp);}}", "60"),
             ("Switch и ternary", "using System; class P{static void Main(){int x=2; switch(x){case 2: Console.WriteLine(x>1?\"да\":\"нет\"); break; default: Console.WriteLine(\"нет\"); break;}}}", "да"),
             ("Try/catch", "using System; class P{static void Main(){try{throw new Exception(\"boom\");}catch{Console.WriteLine(\"поймал\");}}}", "поймал"),
+            ("Queue и Stack", "using System; using System.Collections.Generic; class P{static void Main(){var q=new Queue<int>(); q.Enqueue(1); q.Enqueue(2); var s=new Stack<int>(); s.Push(3); s.Push(4); Console.WriteLine(q.Dequeue()+s.Pop());}}", "5"),
+            ("StringBuilder", "using System; using System.Text; class P{static void Main(){var b=new StringBuilder(); b.Append(\"hp\"); b.Append(\"=100\"); Console.WriteLine(b.ToString());}}", "hp=100"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -816,6 +822,12 @@ final class LocalInterpreter {
                         let startIndex = text.index(text.startIndex, offsetBy: start)
                         let endIndex = text.index(startIndex, offsetBy: length)
                         return .string(String(text[startIndex..<endIndex]))
+                    case "Append":
+                        lastEnvUpdate = (parts[0], .string(text + (arguments.first?.text ?? ""))); return .string(text + (arguments.first?.text ?? ""))
+                    case "AppendLine":
+                        lastEnvUpdate = (parts[0], .string(text + (arguments.first?.text ?? "") + "\n")); return .string(text)
+                    case "ToString":
+                        return .string(text)
                     case "Split":
                         let separator = arguments.first?.text.first ?? " "
                         return .array(text.split(separator: separator).map { .string(String($0)) })
@@ -836,6 +848,17 @@ final class LocalInterpreter {
                     case "Sort":
                         values.sort { $0.number < $1.number }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
+                    case "Enqueue", "Push":
+                        if let value = arguments.first { values.append(value) }
+                        lastEnvUpdate = (parts[0], .array(values)); return .null
+                    case "Dequeue":
+                        let value = values.isEmpty ? LocalValue.null : values.removeFirst()
+                        lastEnvUpdate = (parts[0], .array(values)); return value
+                    case "Pop":
+                        let value = values.isEmpty ? LocalValue.null : values.removeLast()
+                        lastEnvUpdate = (parts[0], .array(values)); return value
+                    case "Peek":
+                        return values.first ?? .null
                     default: break
                     }
                 case .dictionary(var values):
@@ -1360,7 +1383,12 @@ private struct ExpressionParser {
                         position += 1
                     }
                 }
-                if className == "List" { 
+                if className == "StringBuilder" {
+                    var initial = ""
+                    if match("(") { initial = parseArguments().first?.text ?? "" }
+                    return .string(initial)
+                }
+                if ["List", "HashSet", "Queue", "Stack"].contains(className) {
                     if match("(") { _ = parseArguments() }
                     if position < chars.count && chars[position] == "{" { return parsePrimary() }
                     return .array([])

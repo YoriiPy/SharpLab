@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.1
-          name: SharpLab 2.1.1
-          body: "SharpLab latest — backend fail-closed auth, pairing rate limit, network sandbox verified."
+          tag_name: v2.2.0
+          name: SharpLab 2.2.0
+          body: "SharpLab latest — local HashSet, Queue, Stack, StringBuilder with self-tests."
           files: SharpLab.ipa
