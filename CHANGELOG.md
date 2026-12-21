@@ -1,5 +1,12 @@
 # SharpLab changelog
 
+## 7.7.0
+- Keyboard extra layer on long-press of the layer key: compound operators, directives, escapes and named snippets, with Назад returning to the previous layer.
+- Accent semicolon key is now in the bottom row of every layer; swipe-up inserts semicolon plus newline.
+- Swipe-up alternatives are labeled on symbol keys; haptics only on semicolon, brackets, Enter and Пуск; Reduce Motion disables key animation.
+- Keyboard Run key renamed to Пуск.
+- Settings keyboard preview rebuilds live when theme, height, radius, intensity or animations change.
+
 ## 7.6.0
 - Run is local-first with one Пуск and no execution-mode wording or online indicator in the editor; unsupported local constructs route automatically or fail honestly offline.
 - Bytecode VM && and || now short-circuit with jump instructions.

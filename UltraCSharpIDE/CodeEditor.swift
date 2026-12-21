@@ -657,7 +657,7 @@ struct CodeEditor: UIViewRepresentable {
 // MARK: - SharpLab custom C# keyboard
 
 final class SharpKeyboardView: UIView {
-    enum Mode { case en, ru, symbols }
+    enum Mode { case en, ru, symbols, extra }
     enum Kind { case letter, symbol, bracket, oper, action, danger, accent, mode }
 
     private let theme: IDETheme
@@ -678,7 +678,7 @@ final class SharpKeyboardView: UIView {
     private var capsLocked = false
     private var lastShiftTap = Date.distantPast
     private var backspaceTimer: Timer?
-    private var snippetIndex = 0
+    private var previousMode: Mode = .en
     private let stack = UIStackView()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -776,8 +776,10 @@ final class SharpKeyboardView: UIView {
         button.tag = Int(weight * 100)
         button.addAction(UIAction { [weak self, weak button] _ in
             guard let self else { return }
-            self.haptic.impactOccurred(intensity: 0.55)
-            if self.animations, let button {
+            if [";", "{ }", "( )", "[ ]", "⏎", "▶ Пуск"].contains(title) {
+                self.haptic.impactOccurred(intensity: 0.55)
+            }
+            if self.animations && !UIAccessibility.isReduceMotionEnabled, let button {
                 UIView.animate(withDuration: 0.07, animations: {
                     button.transform = CGAffineTransform(scaleX: 0.93, y: 0.90)
                     button.alpha = 0.82
@@ -847,9 +849,23 @@ final class SharpKeyboardView: UIView {
             ("+", .oper, "+"), ("-", .oper, "-"), ("*", .oper, "*"), ("/", .oper, "/"),
             ("_", .symbol, "_"), ("\"", .symbol, "\""), ("'", .symbol, "'"), (":", .symbol, ":")
         ]
+        let swipeLabels: [String: String] = [";": "↵", "=": "==", "!": "!=", ".": "?.", "/": "//", "+": "++", "-": "--", "'": "\""]
         let keys = symbols.map { item in
             let key = makeKey(item.0, kind: item.1) { [weak self] in self?.onInsert(item.2) }
             key.accessibilityIdentifier = item.2
+            if let swipeLabel = swipeLabels[item.2] {
+                let label = UILabel()
+                label.text = swipeLabel
+                label.font = UIFont.monospacedSystemFont(ofSize: 8, weight: .semibold)
+                label.textColor = theme.comment.ui
+                label.translatesAutoresizingMaskIntoConstraints = false
+                key.addSubview(label)
+                NSLayoutConstraint.activate([
+                    label.topAnchor.constraint(equalTo: key.topAnchor, constant: 1),
+                    label.trailingAnchor.constraint(equalTo: key.trailingAnchor, constant: -3)
+                ])
+                key.accessibilityHint = "Свайп вверх: \(swipeLabel)"
+            }
             let swipe = UISwipeGestureRecognizer(target: self, action: #selector(symbolSwipedUp(_:)))
             swipe.direction = .up
             key.addGestureRecognizer(swipe)
@@ -871,6 +887,7 @@ final class SharpKeyboardView: UIView {
         case .en: modeTitle = "Код"
         case .symbols: modeTitle = "Рус"
         case .ru: modeTitle = "Лат"
+        case .extra: modeTitle = "Назад"
         }
         let modeKey = makeKey(modeTitle, kind: .mode, weight: 1.15) { [weak self] in
             guard let self else { return }
@@ -878,17 +895,22 @@ final class SharpKeyboardView: UIView {
             case .en: self.mode = .symbols
             case .symbols: self.mode = .ru
             case .ru: self.mode = .en
+            case .extra: self.mode = self.previousMode
             }
             self.rebuild()
         }
+        modeKey.accessibilityHint = "Долгое нажатие: слой Ещё"
+        let modeLong = UILongPressGestureRecognizer(target: self, action: #selector(modeLongPressed(_:)))
+        modeLong.minimumPressDuration = 0.42
+        modeKey.addGestureRecognizer(modeLong)
         let tabKey = makeKey("Tab", kind: .action, weight: 1.1) { [weak self] in self?.onInsert("    ") }
-        let snippetKey = makeKey("✂", kind: .mode, weight: 0.9) { [weak self] in
-            guard let self else { return }
-            let snippets = ["Console.WriteLine();", "if () {\n    \n}", "for (int i = 0; i < 10; i++) {\n    \n}", "foreach (var item in items) {\n    \n}", "return;", "var "]
-            self.onInsert(snippets[self.snippetIndex % snippets.count])
-            self.snippetIndex += 1
-        }
-        snippetKey.accessibilityLabel = "Сниппет, каждое нажатие следующий"
+        let semicolonKey = makeKey(";", kind: .accent, weight: 1.05) { [weak self] in self?.onInsert(";") }
+        semicolonKey.accessibilityLabel = "Точка с запятой"
+        semicolonKey.accessibilityHint = "Свайп вверх: точка с запятой и новая строка"
+        semicolonKey.accessibilityIdentifier = ";"
+        let semicolonSwipe = UISwipeGestureRecognizer(target: self, action: #selector(symbolSwipedUp(_:)))
+        semicolonSwipe.direction = .up
+        semicolonKey.addGestureRecognizer(semicolonSwipe)
         let spaceKey = makeKey("пробел · свайп = курсор", kind: .letter, weight: landscape ? 4.2 : 2.6) { [weak self] in self?.onInsert(" ") }
         spaceKey.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .medium)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(spacePanned(_:)))
@@ -898,9 +920,9 @@ final class SharpKeyboardView: UIView {
         let up = makeKey("↑", kind: .action, weight: 0.85) { [weak self] in self?.onMove(0, -1) }
         let down = makeKey("↓", kind: .action, weight: 0.85) { [weak self] in self?.onMove(0, 1) }
         let hide = makeKey("⌨︎↓", kind: .action, weight: 0.95) { [weak self] in self?.onHide() }
-        let run = makeKey("▶ Run", kind: .accent, weight: 1.35) { [weak self] in self?.onRun() }
+        let run = makeKey("▶ Пуск", kind: .accent, weight: 1.35) { [weak self] in self?.onRun() }
         let enter = makeKey("⏎", kind: .accent, weight: 1.15) { [weak self] in self?.onInsert("\n") }
-        return row([modeKey, tabKey, snippetKey, spaceKey, left, right, up, down, hide, run, enter], height: rowHeight)
+        return row([modeKey, tabKey, semicolonKey, spaceKey, left, right, up, down, hide, run, enter], height: rowHeight)
     }
 
     private var spaceAccumulator: CGFloat = 0
@@ -952,8 +974,38 @@ final class SharpKeyboardView: UIView {
                 makeKey(symbol, kind: .oper) { [weak self] in self?.onInsert(symbol) }
             }
             stack.addArrangedSubview(row(row3 + [backspaceKey()], height: rowHeight))
+        case .extra:
+            let operators = ["++", "--", "+=", "-=", "*=", "/=", "%=", "??=", "?.", "::"].map { symbol in
+                makeKey(symbol, kind: .oper) { [weak self] in self?.onInsert(symbol) }
+            }
+            stack.addArrangedSubview(row(operators, height: rowHeight))
+            let directives = ["#if", "#region", "//", "///", "/*", "*/", "\\n", "\\t", "\\\"", "$"].map { symbol in
+                makeKey(symbol, kind: .symbol) { [weak self] in self?.onInsert(symbol) }
+            }
+            stack.addArrangedSubview(row(directives, height: rowHeight))
+            let snippets: [(String, String)] = [
+                ("cw", "Console.WriteLine();"), ("if", "if () {\n    \n}"),
+                ("for", "for (int i = 0; i < 10; i++) {\n    \n}"),
+                ("fore", "foreach (var item in items) {\n    \n}"),
+                ("while", "while () {\n    \n}"), ("prop", "public int  { get; set; }"),
+                ("cls", "class \n{\n    \n}"), ("try", "try {\n    \n} catch (Exception ex) {\n    \n}")
+            ]
+            let snippetKeys = snippets.map { item in
+                let key = makeKey(item.0, kind: .mode) { [weak self] in self?.onInsert(item.1) }
+                key.accessibilityLabel = "Сниппет \(item.0)"
+                return key
+            }
+            stack.addArrangedSubview(row(snippetKeys + [backspaceKey()], height: rowHeight))
         }
         stack.addArrangedSubview(bottomRow())
+    }
+
+    @objc private func modeLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, mode != .extra else { return }
+        previousMode = mode
+        mode = .extra
+        haptic.impactOccurred(intensity: 0.7)
+        rebuild()
     }
 
     private func shiftTapped() {

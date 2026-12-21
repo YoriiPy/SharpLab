@@ -1703,14 +1703,45 @@ struct KeyboardPreview: UIViewRepresentable {
     let onInsert: (String) -> Void
     let onDelete: () -> Void
 
-    func makeUIView(context: Context) -> SharpKeyboardView {
-        SharpKeyboardView(
+    final class Coordinator {
+        var signature = ""
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
+        container.backgroundColor = theme.panel.color.uiColor
+        update(container, context: context)
+        return container
+    }
+
+    func updateUIView(_ container: UIView, context: Context) {
+        update(container, context: context)
+    }
+
+    private func update(_ container: UIView, context: Context) {
+        let signature = "\(theme.name)|\(scale)|\(radius)|\(intensity)|\(animations)"
+        guard signature != context.coordinator.signature else { return }
+        context.coordinator.signature = signature
+        container.subviews.forEach { $0.removeFromSuperview() }
+        let keyboard = SharpKeyboardView(
             theme: theme, scale: scale, radius: radius, intensity: intensity,
             animations: animations, landscape: false,
             onInsert: onInsert, onDelete: onDelete, onDeleteWord: onDelete,
             onMove: { _, _ in }, onHide: {}, onRun: {}
         )
+        keyboard.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(keyboard)
+        NSLayoutConstraint.activate([
+            keyboard.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            keyboard.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            keyboard.topAnchor.constraint(equalTo: container.topAnchor),
+            keyboard.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
     }
+}
 
-    func updateUIView(_ uiView: SharpKeyboardView, context: Context) {}
+private extension Color {
+    var uiColor: UIColor { UIColor(self) }
 }
