@@ -121,6 +121,22 @@ struct SettingsView: View {
                     }
                 }
                 Section("Тема IDE") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("using System;").foregroundStyle(store.settings.theme.keyword.color)
+                        Text("// заметка").foregroundStyle(store.settings.theme.comment.color)
+                        Text("class Door").foregroundStyle(store.settings.theme.type.color)
+                        Text("{").foregroundStyle(store.settings.theme.base.color)
+                        Text("    public int Fear { get; set; }").foregroundStyle(store.settings.theme.property.color)
+                        Text("    public void Knock(string who)").foregroundStyle(store.settings.theme.method.color)
+                        Text("    {").foregroundStyle(store.settings.theme.base.color)
+                        Text("        Console.WriteLine(who);").foregroundStyle(store.settings.theme.string.color)
+                        Text("    }").foregroundStyle(store.settings.theme.base.color)
+                        Text("}").foregroundStyle(store.settings.theme.base.color)
+                    }
+                    .font(.caption.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(store.settings.theme.bg.color, in: RoundedRectangle(cornerRadius: 12))
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(IDETheme.all) { theme in

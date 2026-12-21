@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.2.0
+- Live theme preview block in settings colored by current theme roles.
+
 ## 6.1.0
 - Keyboard: double-tap shift caps lock with indicator, long-press backspace deletes word then repeats.
 
