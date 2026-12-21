@@ -288,7 +288,9 @@ final class ProjectStore: ObservableObject {
     func write(_ text: String, to file: ProjectFile, in project: IDEProject) {
         let url = projectURL(project).appendingPathComponent(file.relativePath)
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let old = try? String(contentsOf: url, encoding: .utf8), old != text {
+        let old = try? String(contentsOf: url, encoding: .utf8)
+        if old == text { return }
+        if let old {
             let backup = projectURL(project).appendingPathComponent(".sharplab-backup").appendingPathComponent(file.relativePath + ".bak")
             try? fm.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? old.write(to: backup, atomically: true, encoding: .utf8)

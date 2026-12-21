@@ -970,7 +970,28 @@ enum LocalCSharp {
         return result
     }
 
+    private static var classCacheKey = ""
+    private static var classCacheValue: [String: LocalClass] = [:]
+    private static let classCacheLock = NSLock()
+
     static func parseClasses(_ files: [SourcePayload]) -> [String: LocalClass] {
+        let key = files.map { $0.path + "\0" + $0.text }.joined(separator: "\0")
+        classCacheLock.lock()
+        if key == classCacheKey {
+            let cached = classCacheValue
+            classCacheLock.unlock()
+            return cached
+        }
+        classCacheLock.unlock()
+        let parsed = parseClassesUncached(files)
+        classCacheLock.lock()
+        classCacheKey = key
+        classCacheValue = parsed
+        classCacheLock.unlock()
+        return parsed
+    }
+
+    private static func parseClassesUncached(_ files: [SourcePayload]) -> [String: LocalClass] {
         var classes: [String: LocalClass] = [:]
         for file in files {
             guard let regex = try? NSRegularExpression(pattern: #"\benum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}"#) else { continue }

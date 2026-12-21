@@ -1,5 +1,12 @@
 # SharpLab changelog
 
+## 7.9.0
+- Fixed Сейф с кодом template: removed an extra opening brace that made the template invalid C#.
+- Typing path: completions stay immediate, while diagnostics, tutor history and autosave are debounced by 350 ms.
+- Analyze cache key is SHA-256 of paths, texts and cursor instead of a collision-prone hashValue.
+- Parsed user classes are cached for the current source snapshot with a lock for background runs.
+- File writes skip unchanged text instead of rewriting and backing up on every save.
+
 ## 7.8.0
 - Backend caches emitted IL by source hash so a repeated Пуск skips Roslyn emit and goes straight to a fresh sandboxed process.
 - Backend run output limit is 64 KB, execution timeout is 15 seconds with a clear stopped message.

@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import CryptoKit
 
 struct HomeView: View {
     @EnvironmentObject private var store: ProjectStore
@@ -375,7 +376,7 @@ struct WorkspaceView: View {
     @State private var status = "Локальный редактор"
     @State private var analysisTask: Task<Void, Never>?
     @State private var locations: [LocationItem] = []
-    @State private var analyzeCache: [Int: (diagnostics: [DiagnosticItem], completions: [CompletionItem])] = [:]
+    @State private var analyzeCache: [String: (diagnostics: [DiagnosticItem], completions: [CompletionItem])] = [:]
     @State private var runCache: [Int: RunResult] = [:]
     @State private var symbolRename = ""
     @State private var showingSymbolRename = false
@@ -1443,21 +1444,23 @@ struct WorkspaceView: View {
     }
 
     private func scheduleAnalysis() {
-        saveCurrent()
         analysisTask?.cancel()
-        // Local result immediately: typing never waits for debounce or network.
+        // Completions immediately; diagnostics, tutor history and autosave
+        // are debounced so a keystroke never waits for disk or full analysis.
         if let current, current.isCode {
-            let payloads = sourcePayloads()
-            diagnostics = LocalCSharp.diagnostics(files: payloads)
+            let payloads = sourcePayloads(saveCurrentFirst: false)
             completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
             signatureHelp = LocalCSharp.signatureHelp(files: payloads, text: text, cursor: cursor)
-            TutorHistory.record(diagnostics: diagnostics)
         }
         analysisTask = Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, let current, current.isCode else { return }
-            let payloads = sourcePayloads()
-            let cacheKey = payloads.map { $0.path + $0.text }.joined().hashValue ^ cursor
+            saveCurrent()
+            let payloads = sourcePayloads(saveCurrentFirst: false)
+            diagnostics = LocalCSharp.diagnostics(files: payloads)
+            TutorHistory.record(diagnostics: diagnostics)
+            let digest = SHA256.hash(data: Data((payloads.map { $0.path + "\0" + $0.text }.joined(separator: "\0") + "|\(cursor)").utf8))
+            let cacheKey = digest.map { String(format: "%02x", $0) }.joined()
             if let cached = analyzeCache[cacheKey] {
                 let localCompletions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
                 diagnostics = cached.diagnostics
@@ -1465,12 +1468,7 @@ struct WorkspaceView: View {
                 status = "Готово"
                 return
             }
-            // Local results first, so the user never waits for the network.
-            diagnostics = LocalCSharp.diagnostics(files: payloads)
-            completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
             if store.settings.offlineMode == true {
-                diagnostics = LocalCSharp.diagnostics(files: payloads)
-                completions = LocalCSharp.completions(files: payloads, currentPath: current.relativePath, text: text, cursor: cursor)
                 status = "Готово"
                 return
             }
