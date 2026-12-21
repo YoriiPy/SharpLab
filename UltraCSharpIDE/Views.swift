@@ -388,13 +388,13 @@ struct WorkspaceView: View {
                 errorRanges: editorErrorRanges,
                 onTextChanged: scheduleAnalysis,
                 onCursorChanged: updateLocalIntelliSense,
-                onScroll: { offsetY in
-                    if abs(editorScrollY - offsetY) > 0.5 { editorScrollY = offsetY }
-                },
                 onQuickInfo: { offset in
                     cursor = offset
                     quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: offset)
                     showingQuickInfo = true
+                },
+                onScroll: { offsetY in
+                    if abs(editorScrollY - offsetY) > 0.5 { editorScrollY = offsetY }
                 }
             )
             lineNumbers

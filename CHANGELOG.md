@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.4.5
+- Fix CodeEditor argument order (onQuickInfo before onScroll) from CI annotation.
+
 ## 3.4.4
 - Split TutorView patterns/dictionary sections to avoid Swift type-check timeouts.
 
