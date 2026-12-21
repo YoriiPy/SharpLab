@@ -231,8 +231,15 @@ enum TutorAI {
         else if constructs >= 3 { level = "база растёт" }
         else { level = "старт" }
 
+        let history = Dictionary(uniqueKeysWithValues: TutorHistory.errorCounts().map { ($0.code, $0.count) })
+        if (history["LOCAL003"] ?? 0) >= 3 {
+            hints.append("По истории точка с запятой — твоя самая частая ошибка (\(history["LOCAL003"] ?? 0) раз). Сделай паузу перед запуском и проверь концы строк.")
+        }
+        if (history["LOCAL004"] ?? 0) >= 2 {
+            hints.append("Скобки после namespace/class повторялись в истории. Метод — со скобками, класс и namespace — без.")
+        }
         let weakArea: String
-        if errorCodes.contains("LOCAL003") || errorCodes.contains("LOCAL004") { weakArea = "синтаксис" }
+        if errorCodes.contains("LOCAL003") || errorCodes.contains("LOCAL004") || (history["LOCAL003"] ?? 0) >= 3 { weakArea = "синтаксис" }
         else if issues.contains(where: { $0.contains("переменных") || $0.contains("PascalCase") }) { weakArea = "стиль" }
         else if !allText.contains("foreach") && !allText.contains("List<") { weakArea = "коллекции" }
         else if !allText.contains("class ") { weakArea = "ООП" }

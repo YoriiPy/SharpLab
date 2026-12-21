@@ -791,15 +791,21 @@ struct WorkspaceView: View {
                         .listStyle(.plain)
                     }
                 } else {
+                ScrollViewReader { proxy in
                 ScrollView {
                     Text(console.isEmpty ? "Вывода нет." : console)
                         .font(.system(.footnote, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                         .padding()
+                        .id("console-bottom")
                 }
                 .background(Color.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 14))
                 .foregroundStyle(.green)
+                .onChange(of: console) { _, _ in
+                    withAnimation { proxy.scrollTo("console-bottom", anchor: .bottom) }
+                }
+                }
 
                 }
                 TextField("Ввод программы, каждая строка отдельно", text: $stdin, axis: .vertical)
@@ -1161,7 +1167,9 @@ struct WorkspaceView: View {
         running = true
         if store.settings.offlineMode == true {
             console = "Локальный запуск без интернета…"
-            let localResult = LocalCSharp.run(files: payloads, stdin: stdin)
+            let localResult = await Task.detached(priority: .userInitiated) {
+                LocalCSharp.run(files: payloads, stdin: stdin)
+            }.value
             showRunResult(localResult, local: true)
             running = false
             return
@@ -1173,7 +1181,9 @@ struct WorkspaceView: View {
             showRunResult(result, local: false)
         } catch {
             console = "Нет интернета. Запускаю локально…"
-            let localResult = LocalCSharp.run(files: payloads, stdin: stdin)
+            let localResult = await Task.detached(priority: .userInitiated) {
+                LocalCSharp.run(files: payloads, stdin: stdin)
+            }.value
             showRunResult(localResult, local: true)
         }
         running = false

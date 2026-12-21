@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.4.2
+- Local run in background task so UI never freezes, console autoscroll, tutor hints adapt to personal error history.
+
 ## 3.4.1
 - Gutter line numbers follow editor scroll, tutor game patterns, ex.Message self-test, backend health version 3.4.1 deployed and smoke-tested.
 
