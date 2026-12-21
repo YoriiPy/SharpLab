@@ -882,6 +882,8 @@ final class LocalInterpreter {
             case "Round": return .double((values.first ?? 0).rounded())
             case "Floor": return .double(floor(values.first ?? 0))
             case "Ceiling": return .double(ceil(values.first ?? 0))
+            case "Sign": return .int((values.first ?? 0) > 0 ? 1 : ((values.first ?? 0) < 0 ? -1 : 0))
+            case "Truncate": return .double((values.first ?? 0).rounded(.towardZero))
             case "Clamp": return .double(min(max(values.first ?? 0, values.dropFirst().first ?? 0), values.dropFirst(2).first ?? 0))
             default: return .null
             }
