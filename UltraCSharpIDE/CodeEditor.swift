@@ -209,7 +209,7 @@ struct CodeEditor: UIViewRepresentable {
                 stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -6),
                 stack.heightAnchor.constraint(equalToConstant: 36)
             ])
-            let keys = ["Tab", "{ }", "( )", "[ ]", "< >", ";", ":", ".", ",", "=", "=>", "==", "!=", "&&", "||", "!", "+", "-", "*", "/", "_", "\"", "'", "←", "→", "↑", "↓", "↩", "⌨︎↓"]
+            let keys = ["⌨︎↓", "←", "→", "↑", "↓", "Tab", "{ }", "( )", "[ ]", "< >", ";", ".", ",", "=", "=>", "==", "!=", "&&", "||", "!", "+", "-", "*", "/", ":", "_", "\"", "'", "↩"]
             for key in keys {
                 let button = UIButton(type: .system)
                 button.setTitle(key, for: .normal)
