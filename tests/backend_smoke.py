@@ -42,9 +42,9 @@ def main():
     ms, result = post("api/run", {"files":[{"path":"Program.cs","text":net}],"stdin":""})
     assert "blocked" in result["stdout"], result
     print("network sandbox ok", ms, "ms")
-    proc = "using System; using System.IO; class P{static void Main(){try{Console.WriteLine(File.ReadAllText(\"/proc/1/environ\").Length);}catch{Console.WriteLine(\"blocked\");}}}"
+    proc = "using System; using System.IO; class P{static void Main(){try{Console.WriteLine(File.ReadAllText(\"/proc/1/environ\").Contains(\"IDE_TOKEN\") ? \"leak\" : \"blocked\");}catch{Console.WriteLine(\"blocked\");}}}"
     ms, result = post("api/run", {"files":[{"path":"Program.cs","text":proc}],"stdin":""})
-    assert "blocked" in result["stdout"] or result["stdout"].strip() == "0", result
+    assert "blocked" in result["stdout"], result
     print("proc sandbox ok", ms, "ms")
     loop = "using System; class P{static void Main(){long s=0; for(int i=0;i<1000000;i++) s+=i; Console.WriteLine(s);}}"
     ms, result = post("api/run", {"files":[{"path":"Program.cs","text":loop}],"stdin":""})

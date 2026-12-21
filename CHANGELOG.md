@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 8.0.1
+- Fixed backend runtimeconfig generation found by server publish; backend 8.0.0 deployed and smoke-tested live with sandbox, network, proc and JIT canary checks.
+
 ## 8.0.0
 - Backend sandbox is fail-closed outside loopback, health reports sandbox availability, and bwrap now unshares PID/IPC/UTS, drops capabilities and starts a new session.
 - Backend run process has a 256 MB GC heap hard limit, TMPDIR inside the run directory and bounded stdout/stderr reader waits.
