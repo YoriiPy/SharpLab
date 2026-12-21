@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 4.1.0
+- Diagnostics LOCAL009 semicolon after condition and LOCAL010 division by literal zero (blocks local run), tutor explanations, self-test.
+
 ## 4.0.0
 - Backend health version synced to 4.0.0; settings show server version and capability count from /health.
 

@@ -578,6 +578,15 @@ enum LocalCSharp {
                 if line.range(of: #"catch\s*(\([^)]*\))?\s*\{\s*\}"#, options: .regularExpression) != nil {
                     result.append(DiagnosticItem(path: file.path, line: lineNumber, column: 1, severity: "Warning", message: "Пустой catch прячет ошибку. Хотя бы выведи ex.Message, чтобы знать причину.", code: "LOCAL008"))
                 }
+                // LOCAL009: semicolon right after if/while/for header makes
+                // the following block run unconditionally.
+                if line.range(of: #"^(if|while|for|foreach)\s*\(.*\)\s*;$"#, options: .regularExpression) != nil {
+                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.count), severity: "Warning", message: "Точка с запятой сразу после условия: блок ниже выполнится всегда, условие ничего не решает.", code: "LOCAL009"))
+                }
+                // LOCAL010: division or modulo by a literal zero.
+                if line.range(of: #"[\/%]\s*0(\.0+)?\s*([;),]|$)"#, options: .regularExpression) != nil {
+                    result.append(DiagnosticItem(path: file.path, line: lineNumber, column: 1, severity: "Error", message: "Деление на ноль: программа упадёт с DivideByZeroException.", code: "LOCAL010"))
+                }
                 if line.isEmpty || line.hasPrefix("#") || line.hasPrefix("[") { continue }
                 if line.hasSuffix(";") || line.hasSuffix("{") || line.hasSuffix("}") || line.hasSuffix(":")
                     || line.hasSuffix(",") || line.hasSuffix("(") || line.hasSuffix(".") || line.hasSuffix("?")
@@ -813,13 +822,17 @@ enum LocalCSharp {
         results.append(("Диагностики LOCAL006-008", trickyCodes.contains("LOCAL006") && trickyCodes.contains("LOCAL007") && trickyCodes.contains("LOCAL008") && !trickyCodes.contains("LOCAL003") && !trickyCodes.contains("LOCAL004") && !trickyCodes.contains("LOCAL001"), trickyCodes.sorted().joined(separator: ", ")))
         let commentOnly = "using System; class P{static void Main(){// Console.Write(\"Привет!\") без точки с запятой\nConsole.WriteLine(\"ок\");}}"
         let commentDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: commentOnly)])
+        let semicolonIf = "using System;\nclass P {\n    static void Main() {\n        int health = 0;\n        if (health <= 0);\n        {\n            Console.WriteLine(\"конец\");\n        }\n        int x = 10 / 0;\n        Console.WriteLine(x);\n    }\n}"
+        let semicolonDiagnostics = diagnostics(files: [SourcePayload(path: "Program.cs", text: semicolonIf)])
+        let semicolonCodes = Set(semicolonDiagnostics.compactMap { $0.code })
+        results.append(("Диагностики LOCAL009-010", semicolonCodes.contains("LOCAL009") && semicolonCodes.contains("LOCAL010"), semicolonCodes.sorted().joined(separator: ", ")))
         results.append(("Комментарий не ошибка", !commentDiagnostics.contains { $0.severity == "Error" }, "\(commentDiagnostics.count) диагностик"))
         return results
     }
 
     static func run(files: [SourcePayload], stdin: String) -> RunResult {
         let localDiagnostics = diagnostics(files: files)
-        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004"].contains($0.code ?? "") }
+        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010"].contains($0.code ?? "") }
         if !blocking.isEmpty {
             let message = blocking.map { "\($0.path):\($0.line) — \($0.message)" }.joined(separator: "\n")
             return RunResult(stdout: "", stderr: "Локальная компиляция остановлена, исправь ошибки:\n" + message, exitCode: 1, milliseconds: 0, diagnostics: localDiagnostics)

@@ -146,6 +146,10 @@ enum TutorAI {
             return "Строка \(diagnostic.line): код после return, break, continue или throw в том же блоке никогда не выполнится. Перемести его выше или удали."
         case "LOCAL008":
             return "Строка \(diagnostic.line): пустой catch прячет ошибку. Выведи ex.Message — сначала узнай причину, потом решай, что делать."
+        case "LOCAL009":
+            return "Строка \(diagnostic.line): точка с запятой после if/while/for обрывает условие. Блок ниже выполнится всегда. Убери ; после закрывающей скобки условия."
+        case "LOCAL010":
+            return "Строка \(diagnostic.line): деление на ноль роняет программу. Проверь делитель условием if (divisor != 0) перед делением."
         case "CS1002":
             return "Строка \(diagnostic.line): Roslyn говорит — не хватает точки с запятой ; в конце оператора."
         case "CS1513":
@@ -343,6 +347,8 @@ enum TutorHistory {
         case "LOCAL006": return "Присваивание в условии"
         case "LOCAL007": return "Недостижимый код"
         case "LOCAL008": return "Пустой catch"
+        case "LOCAL009": return "Точка с запятой после условия"
+        case "LOCAL010": return "Деление на ноль"
         default: return code
         }
     }
