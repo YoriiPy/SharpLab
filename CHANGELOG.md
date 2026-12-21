@@ -1,5 +1,29 @@
 # SharpLab changelog
 
+## 2.7.2
+- More local string methods: PadLeft, PadRight, Remove, Insert, LastIndexOf.
+
+## 2.7.0
+- Target-typed new(), more declaration types.
+
+## 2.6.x
+- Field initializers, enum values, comment stripping, WriteLine format args, List methods, keyboard order, backend smoke tests.
+
+## 2.5.x
+- Audit P0 fixes: keyword boundaries, Length/Count, comparison assignment, Russian keyboard, gutter, bracket overtype, wrap selection, stale analysis guard, this.field.
+
+## 2.4.x
+- Dictionary initializer, IntelliSense badges, problems badge, local docs, analysis cache fix, home status.
+
+## 2.3.x
+- TryParse, diagnostic spans with underlines, quick actions menu, backend cancellation.
+
+## 2.2.x
+- HashSet, Queue, Stack, StringBuilder, current line and bracket highlighting.
+
+## 2.1.x
+- Mobile IDE layout, token highlighting, backend fail-closed auth and pairing limits.
+
 ## 2.2.1
 - Current line and matching bracket highlighting.
 
