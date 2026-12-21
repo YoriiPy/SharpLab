@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 6.0.0
+- Outline filter search and jump stack: definition/outline jumps remember origin, menu returns back.
+
 ## 5.9.0
 - About section with version/build and theme; execution mode wording removed from UI, one Пуск.
 

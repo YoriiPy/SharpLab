@@ -358,6 +358,8 @@ struct WorkspaceView: View {
     @State private var splitConsole = false
     @State private var dismissedHintKey = ""
     @State private var showMethodsStrip = false
+    @State private var outlineFilter = ""
+    @State private var jumpStack: [Int] = []
     @Environment(\.dismiss) private var dismissWorkspace
 
     var body: some View {
@@ -421,7 +423,11 @@ struct WorkspaceView: View {
                     } label: { Label("Quick Info", systemImage: "info.circle") }
                     Button { symbolRename = currentWord(); showingSymbolRename = true } label: { Label("Переименовать символ", systemImage: "pencil") }
                     Button { showOutline = true } label: { Label("Структура файла", systemImage: "list.bullet.indent") }
-                    Button { Task { await navigate(definition: true) } } label: { Label("К определению", systemImage: "arrow.right.circle") }
+                    Button {
+                        if let line = jumpStack.popLast() { command = .goToLine(line) }
+                    } label: { Label("Назад по прыжкам", systemImage: "arrow.uturn.left.circle") }
+                    .disabled(jumpStack.isEmpty)
+                    Button { jumpStack.append(currentLine); Task { await navigate(definition: true) } } label: { Label("К определению", systemImage: "arrow.right.circle") }
                     Button { Task { await navigate(definition: false) } } label: { Label("Все ссылки", systemImage: "link") }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -1048,8 +1054,9 @@ struct WorkspaceView: View {
 
     private var outlineSheet: some View {
         NavigationStack {
-            List(outlineSymbols, id: \.line) { symbol in
+            List(outlineSymbols.filter { outlineFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(outlineFilter) }, id: \.line) { symbol in
                 Button {
+                    jumpStack.append(currentLine)
                     showOutline = false
                     command = .goToLine(symbol.line)
                 } label: {
@@ -1062,6 +1069,7 @@ struct WorkspaceView: View {
                 }
             }
             .navigationTitle("Структура файла")
+            .searchable(text: $outlineFilter, prompt: "Фильтр символов")
             .presentationDetents([.medium, .large])
         }
     }
