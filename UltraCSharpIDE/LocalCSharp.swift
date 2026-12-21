@@ -1,5 +1,13 @@
 import Foundation
 
+// Double -> Int without Swift traps on NaN/huge values.
+func safeClampedInt(_ number: Double) -> Int {
+    if number.isNaN { return 0 }
+    if number >= Double(Int.max) { return Int.max }
+    if number <= Double(Int.min) { return Int.min }
+    return Int(number)
+}
+
 enum LocalValue {
     case int(Int)
     case double(Double)
@@ -1558,7 +1566,7 @@ final class LocalInterpreter {
             return .string(UUID().uuidString.lowercased())
         }
         if name == "Task.Delay" || name == "Thread.Sleep" {
-            let milliseconds = min(2000, max(0, Int(arguments.first?.number ?? 0)))
+            let milliseconds = min(2000, max(0, safeClampedInt(arguments.first?.number ?? 0)))
             if milliseconds > 0 { Thread.sleep(forTimeInterval: Double(milliseconds) / 1000) }
             return .null
         }
@@ -1673,8 +1681,8 @@ final class LocalInterpreter {
                     case "TrimEnd": return .string(String(text.reversed().drop(while: { $0.isWhitespace }).reversed()))
                     case "IndexOf": return .int(text.range(of: arguments.first?.text ?? "")?.lowerBound.utf16Offset(in: text) ?? -1)
                     case "Substring":
-                        let start = max(0, min(text.count, Int(arguments.first?.number ?? 0)))
-                        let length = arguments.count > 1 ? max(0, min(text.count - start, Int(arguments[1].number))) : text.count - start
+                        let start = max(0, min(text.count, safeClampedInt(arguments.first?.number ?? 0)))
+                        let length = arguments.count > 1 ? max(0, min(text.count - start, safeClampedInt(arguments[1].number))) : text.count - start
                         let startIndex = text.index(text.startIndex, offsetBy: start)
                         let endIndex = text.index(startIndex, offsetBy: length)
                         return .string(String(text[startIndex..<endIndex]))
@@ -1684,20 +1692,20 @@ final class LocalInterpreter {
                         let other = arguments.first?.text ?? ""
                         return .int(text < other ? -1 : (text > other ? 1 : 0))
                     case "PadLeft":
-                        let width = Int(arguments.first?.number ?? 0)
+                        let width = min(10000, max(0, safeClampedInt(arguments.first?.number ?? 0)))
                         let pad = arguments.count > 1 ? (arguments[1].text.first ?? " ") : " "
                         return .string(text.count >= width ? text : String(repeating: String(pad), count: width - text.count) + text)
                     case "PadRight":
-                        let width = Int(arguments.first?.number ?? 0)
+                        let width = min(10000, max(0, safeClampedInt(arguments.first?.number ?? 0)))
                         let pad = arguments.count > 1 ? (arguments[1].text.first ?? " ") : " "
                         return .string(text.count >= width ? text : text + String(repeating: String(pad), count: width - text.count))
                     case "Remove":
-                        let start = max(0, min(text.count, Int(arguments.first?.number ?? 0)))
-                        let count = arguments.count > 1 ? max(0, min(text.count - start, Int(arguments[1].number))) : text.count - start
+                        let start = max(0, min(text.count, safeClampedInt(arguments.first?.number ?? 0)))
+                        let count = arguments.count > 1 ? max(0, min(text.count - start, safeClampedInt(arguments[1].number))) : text.count - start
                         var chars = Array(text); chars.removeSubrange(start..<(start + count))
                         return .string(String(chars))
                     case "Insert":
-                        let start = max(0, min(text.count, Int(arguments.first?.number ?? 0)))
+                        let start = max(0, min(text.count, safeClampedInt(arguments.first?.number ?? 0)))
                         var chars = Array(text); chars.insert(contentsOf: Array(arguments.count > 1 ? arguments[1].text : ""), at: start)
                         return .string(String(chars))
                     case "LastIndexOf":
@@ -1732,11 +1740,11 @@ final class LocalInterpreter {
                         }
                         return .bool(false)
                     case "RemoveAt":
-                        let index = Int(arguments.first?.number ?? -1)
+                        let index = safeClampedInt(arguments.first?.number ?? -1)
                         if values.indices.contains(index) { values.remove(at: index) }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "Insert":
-                        let index = max(0, min(values.count, Int(arguments.first?.number ?? 0)))
+                        let index = max(0, min(values.count, safeClampedInt(arguments.first?.number ?? 0)))
                         if arguments.count > 1 { values.insert(arguments[1], at: index) }
                         lastEnvUpdate = (parts[0], .array(values)); return .null
                     case "Reverse":
@@ -1783,8 +1791,13 @@ final class LocalInterpreter {
                 case .object(let object) where object.className == "Random":
                     switch member {
                     case "Next":
-                        if arguments.count >= 2 { return .int(Int.random(in: Int(arguments[0].number)..<max(Int(arguments[0].number) + 1, Int(arguments[1].number)))) }
-                        if arguments.count == 1 { return .int(Int.random(in: 0..<max(1, Int(arguments[0].number)))) }
+                        if arguments.count >= 2 {
+                            let low = safeClampedInt(arguments[0].number)
+                            let high = safeClampedInt(arguments[1].number)
+                            if high <= low { return .int(low) }
+                            return .int(Int.random(in: low..<high))
+                        }
+                        if arguments.count == 1 { return .int(Int.random(in: 0..<max(1, safeClampedInt(arguments[0].number)))) }
                         return .int(Int.random(in: 0..<Int.max))
                     case "NextDouble": return .double(Double.random(in: 0..<1))
                     default: break
@@ -1880,7 +1893,7 @@ final class LocalInterpreter {
             if let stored = env[name] {
                 switch stored {
                 case .array(var values):
-                    let index = Int(key.number)
+                    let index = safeClampedInt(key.number)
                     if values.indices.contains(index) { values[index] = value; env[name] = .array(values) }
                     return
                 case .dictionary(var values):
@@ -2269,7 +2282,7 @@ private struct ExpressionParser {
             if ["int", "double", "float", "string", "bool", "long"].contains(possibleType), match(")") {
                 let value = parseUnary()
                 switch possibleType {
-                case "int", "long": return .int(Int(value.number))
+                case "int", "long": return .int(safeClampedInt(value.number))
                 case "double", "float": return .double(value.number)
                 case "string": return .string(value.text)
                 case "bool": return .bool(value.truthy)
@@ -2375,7 +2388,7 @@ private struct ExpressionParser {
                     position += 1
                     var size = 0
                     if position < chars.count && chars[position] != "]" {
-                        size = Int(parseExpression().number)
+                        size = min(1_000_000, max(0, safeClampedInt(parseExpression().number)))
                     }
                     _ = match("]")
                     if position < chars.count && chars[position] == "{" { return parsePrimary() }
@@ -2563,13 +2576,13 @@ private struct ExpressionParser {
                 _ = match("]")
                 switch result {
                 case .array(let values):
-                    let index = Int(key.number)
+                    let index = safeClampedInt(key.number)
                     result = values.indices.contains(index) ? values[index] : .null
                 case .dictionary(let values):
                     result = values[key.text] ?? .null
                 case .string(let text):
-                    let index = Int(key.number)
-                    result = text.indices.contains(text.index(text.startIndex, offsetBy: min(index, text.count))) && index < text.count
+                    let index = safeClampedInt(key.number)
+                    result = index >= 0 && index < text.count
                         ? .string(String(text[text.index(text.startIndex, offsetBy: index)])) : .null
                 default:
                     result = .null

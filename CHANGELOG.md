@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 7.5.0
+- Numeric trap sweep: all Double->Int conversions clamp (Substring/Pad/Insert/RemoveAt/Random/casts/indexers/array size), negative string index and huge Pad width no longer crash or allocate unbounded.
+
 ## 7.4.1
 - Fix QuickFix self-test input to a realistic multiline program.
 
