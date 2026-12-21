@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.1.1
+- Fix keyboard height computed before super.init (CI error).
+
 ## 5.1.0
 - Portrait fixes: compact IntelliSense popup (about 6 visible, max 24 ranked), Console/WriteLine first, exceptions demoted, deduped one-line breadcrumbs, thin dismissible tutor banner, compact toolbar, status bar with always-visible Ln:Col.
 

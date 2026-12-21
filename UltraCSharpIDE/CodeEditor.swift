@@ -648,7 +648,7 @@ final class SharpKeyboardView: UIView {
         self.onMove = onMove
         self.onHide = onHide
         self.onRun = onRun
-        let height = stripHeight + rowHeight * 4 + 5 * 5 + 12
+        let height = CGFloat((landscape ? 27.0 : 34.0) * scale) + CGFloat((landscape ? 31.0 : 41.0) * scale) * 4 + 37
         super.init(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: height))
         autoresizingMask = [.flexibleWidth]
         backgroundColor = theme.panel.mixed(with: theme.bg, amount: 0.35).ui
