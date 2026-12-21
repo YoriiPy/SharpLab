@@ -128,16 +128,55 @@ app.MapPost("/api/analyze", async (CompletionRequest request, HttpContext contex
     {
     var key = CacheKey(request);
     if (analyzeCache.TryGetValue(key, out var cached)) return Results.Ok(cached);
-    var diagnosticsTask = Task.Run(() => ReadDiagnostics(BuildCompilation(request.Files), context.RequestAborted));
-    var completionsTask = GetCompletions(request);
-    await Task.WhenAll(diagnosticsTask, completionsTask);
-    var result = new AnalyzeDto(diagnosticsTask.Result, completionsTask.Result);
+    var result = await AnalyzeOnce(request, context.RequestAborted);
     if (analyzeCache.Count > 200) analyzeCache.Clear();
     analyzeCache[key] = result;
     return Results.Ok(result);
     }
     finally { analyzeSemaphore.Release(); }
 });
+
+async Task<AnalyzeDto> AnalyzeOnce(CompletionRequest request, CancellationToken cancellationToken)
+{
+    using var workspace = new AdhocWorkspace(completionHost);
+    var projectId = ProjectId.CreateNewId();
+    var solution = workspace.CurrentSolution
+        .AddProject(projectId, "UserProject", "UserProject", LanguageNames.CSharp)
+        .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable))
+        .WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview));
+    foreach (var reference in cachedReferences)
+        solution = solution.AddMetadataReference(projectId, reference);
+    DocumentId? targetId = null;
+    foreach (var file in request.Files)
+    {
+        var documentId = DocumentId.CreateNewId(projectId);
+        solution = solution.AddDocument(documentId, file.Path, SourceText.From(file.Text, Encoding.UTF8), filePath: file.Path);
+        if (file.Path == request.Path) targetId = documentId;
+    }
+    var project = solution.GetProject(projectId)!;
+    var compilation = await project.GetCompilationAsync(cancellationToken);
+    var diagnostics = compilation is CSharpCompilation cs
+        ? ReadDiagnostics(cs, cancellationToken)
+        : Array.Empty<DiagnosticDto>();
+    if (targetId is null) return new AnalyzeDto(diagnostics, Array.Empty<CompletionDto>());
+    var document = solution.GetDocument(targetId)!;
+    var text = await document.GetTextAsync(cancellationToken);
+    var position = Math.Clamp(request.Position, 0, text.Length);
+    var service = CompletionService.GetService(document);
+    if (service is null) return new AnalyzeDto(diagnostics, Array.Empty<CompletionDto>());
+    var completions = await service.GetCompletionsAsync(document, position, cancellationToken: cancellationToken);
+    if (completions is null) return new AnalyzeDto(diagnostics, Array.Empty<CompletionDto>());
+    var uniqueItems = completions.ItemsList.GroupBy(x => x.DisplayText).Select(x => x.First()).Take(50).ToArray();
+    var result = new List<CompletionDto>();
+    foreach (var (item, index) in uniqueItems.Select((item, index) => (item, index)))
+    {
+        var description = index < 25 ? await service.GetDescriptionAsync(document, item, cancellationToken) : null;
+        var detail = description?.Text;
+        if (!string.IsNullOrWhiteSpace(detail) && detail.Length > 180) detail = detail[..180] + "…";
+        result.Add(new CompletionDto(item.DisplayText, item.DisplayText, detail, item.Tags.FirstOrDefault()));
+    }
+    return new AnalyzeDto(diagnostics, result.ToArray());
+}
 
 async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
 {
