@@ -266,6 +266,18 @@ struct WorkspaceView: View {
                 Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
                 Button { command = .redo } label: { Image(systemName: "arrow.uturn.forward") }
                 Button { command = .hideKeyboard } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                Menu {
+                    Button { command = .replaceAll(formatCode(text)) } label: { Label("Форматировать отступы", systemImage: "text.alignleft") }
+                    Button { command = .replaceAll(LocalCSharp.quickFix(text: text)); status = "Локальные исправления применены" } label: { Label("Исправить локально", systemImage: "wrench.and.screwdriver") }
+                    Button {
+                        quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: cursor)
+                        showingQuickInfo = true
+                    } label: { Label("Quick Info", systemImage: "info.circle") }
+                    Button { symbolRename = currentWord(); showingSymbolRename = true } label: { Label("Переименовать символ", systemImage: "pencil") }
+                    Button { showOutline = true } label: { Label("Структура файла", systemImage: "list.bullet.indent") }
+                    Button { Task { await navigate(definition: true) } } label: { Label("К определению", systemImage: "arrow.right.circle") }
+                    Button { Task { await navigate(definition: false) } } label: { Label("Все ссылки", systemImage: "link") }
+                } label: { Image(systemName: "ellipsis.circle") }
             }
         }
         .sheet(isPresented: $showFiles) { fileSheet }
