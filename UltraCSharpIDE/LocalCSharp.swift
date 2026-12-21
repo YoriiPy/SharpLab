@@ -101,7 +101,18 @@ enum LocalCSharp {
         DocumentationItem(title: "Random.Next", signature: "int Next(int min, int max)", text: "Случайное целое от min до max, не включая max."),
         DocumentationItem(title: "DateTime.Now", signature: "DateTime Now { get; }", text: "Текущие дата и время."),
         DocumentationItem(title: "string.Contains", signature: "bool Contains(string value)", text: "Проверяет, есть ли подстрока."),
-        DocumentationItem(title: "Dictionary", signature: "map[\"key\"] = value;", text: "Доступ к значению по ключу через квадратные скобки.")
+        DocumentationItem(title: "Dictionary", signature: "map[\"key\"] = value;", text: "Доступ к значению по ключу через квадратные скобки."),
+        DocumentationItem(title: "Environment", signature: "Environment.MachineName", text: "Информация об устройстве и системе: MachineName, UserName, OSVersion, ProcessorCount, NewLine."),
+        DocumentationItem(title: "Guid.NewGuid", signature: "Guid id = Guid.NewGuid();", text: "Уникальный идентификатор. Подходит для id объектов и сохранений."),
+        DocumentationItem(title: "Math.Clamp", signature: "Math.Clamp(value, min, max)", text: "Ограничивает значение диапазоном. Классика для здоровья: Clamp(health, 0, maxHealth)."),
+        DocumentationItem(title: "string.Join", signature: "string.Join(\", \", items)", text: "Склеивает элементы коллекции разделителем в одну строку."),
+        DocumentationItem(title: "string.Format", signature: "string.Format(\"HP: {0}\", health)", text: "Форматирование с плейсхолдерами {0}, {1}. Современная замена — интерполяция $\"HP: {health}\"."),
+        DocumentationItem(title: "enum", signature: "enum EnemyState { Patrol, Chase, Search, Attack }", text: "Перечисление допустимых состояний вместо магических чисел 0, 1, 2."),
+        DocumentationItem(title: "interface", signature: "interface IInteractable { void Interact(); }", text: "Контракт: класс обещает реализовать методы интерфейса. Одна клавиша E для двери, ключа и шкафа."),
+        DocumentationItem(title: "Свойство", signature: "public int Health { get; set; }", text: "Выглядит как поле, но get/set можно дополнить проверками, например Clamp в set."),
+        DocumentationItem(title: "ref и out", signature: "bool TryParse(string text, out int result)", text: "out — метод обязан записать результат в переменную. ref — метод меняет существующую переменную."),
+        DocumentationItem(title: "?? и ?.", signature: "name ?? \"игрок\"", text: "?? подставляет запасное значение, если слева null. ?. безопасно обращается к члену, если объект не null."),
+        DocumentationItem(title: "Тернарный оператор", signature: "alive ? \"жив\" : \"мёртв\"", text: "Короткий if/else для выбора одного из двух значений.")
     ]
     struct MemberInfo {
         let name: String

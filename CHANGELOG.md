@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 4.4.0
+- Local documentation: Environment, Guid, Math.Clamp, string.Join/Format, enum, interface, properties, ref/out, null operators, ternary.
+
 ## 4.3.0
 - Tutor: 8 new quiz questions and 4 new tasks (switch, arrays, try/catch, properties).
 
