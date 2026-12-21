@@ -579,6 +579,17 @@ enum LocalCSharp {
                     result.append(DiagnosticItem(path: file.path, line: lineNumber, column: max(1, line.count), severity: "Error", message: "Не хватает точки с запятой ; в конце оператора", code: "LOCAL003"))
                 }
             }
+            if let regex = try? NSRegularExpression(pattern: #"\b(?:int|double|float|bool|string|char|long|var)\s+([a-z_][A-Za-z0-9_]*)\s*="#) {
+                for match in regex.matches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)) {
+                    guard let nameRange = Range(match.range(at: 1), in: stripped) else { continue }
+                    let name = String(stripped[nameRange])
+                    let uses = stripped.components(separatedBy: name).count - 1
+                    if uses <= 1 {
+                        let line = stripped[..<nameRange.lowerBound].components(separatedBy: "\n").count
+                        result.append(DiagnosticItem(path: file.path, line: line, column: 1, severity: "Warning", message: "Переменная \(name) объявлена, но не используется", code: "LOCAL005"))
+                    }
+                }
+            }
             if !file.text.contains("Main") && (file.path == "Program.cs" || file.path.hasSuffix("/Program.cs")) {
                 result.append(DiagnosticItem(path: file.path, line: 1, column: 1, severity: "Warning", message: "Не найден метод Main", code: "LOCAL002"))
             }

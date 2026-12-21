@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 3.6.0
+- Toggle line comment command, local unused-variable warning LOCAL005.
+
 ## 3.5.3
 - Duplicate line and delete line editor commands in quick actions menu.
 

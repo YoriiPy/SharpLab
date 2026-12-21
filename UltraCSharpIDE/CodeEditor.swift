@@ -10,7 +10,7 @@ enum EditorCommand: Equatable {
     case replaceRange(String, Int)
     case insertPair(String)
     case find(String)
-    case duplicateLine, deleteLine
+    case duplicateLine, deleteLine, toggleComment
 }
 
 struct CodeEditor: UIViewRepresentable {
@@ -223,6 +223,25 @@ struct CodeEditor: UIViewRepresentable {
                 view.text = ns.replacingCharacters(in: lineRange, with: "")
                 parent.text = view.text
                 view.selectedRange = NSRange(location: min(lineRange.location, (view.text as NSString).length), length: 0)
+                highlight(view)
+                parent.onTextChanged()
+            case .toggleComment:
+                let ns = view.text as NSString
+                let lineRange = ns.lineRange(for: NSRange(location: min(view.selectedRange.location, ns.length), length: 0))
+                let line = ns.substring(with: lineRange)
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                let indent = String(line.prefix { $0 == " " || $0 == "\t" })
+                let newLine: String
+                if trimmed.hasPrefix("//") {
+                    var uncommented = String(trimmed.dropFirst(2))
+                    if uncommented.hasPrefix(" ") { uncommented = String(uncommented.dropFirst()) }
+                    newLine = indent + uncommented + (line.hasSuffix("\n") ? "\n" : "")
+                } else {
+                    newLine = indent + "// " + trimmed + (line.hasSuffix("\n") ? "\n" : "")
+                }
+                view.text = ns.replacingCharacters(in: lineRange, with: newLine)
+                parent.text = view.text
+                view.selectedRange = NSRange(location: min(lineRange.location + (newLine as NSString).length, (view.text as NSString).length), length: 0)
                 highlight(view)
                 parent.onTextChanged()
             case .find(let query):
