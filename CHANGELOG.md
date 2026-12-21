@@ -1,5 +1,8 @@
 # SharpLab changelog
 
+## 5.1.0
+- Portrait fixes: compact IntelliSense popup (about 6 visible, max 24 ranked), Console/WriteLine first, exceptions demoted, deduped one-line breadcrumbs, thin dismissible tutor banner, compact toolbar, status bar with always-visible Ln:Col.
+
 ## 5.0.1
 - Fix current-line highlight theme reference (CI error in 5.0.0).
 

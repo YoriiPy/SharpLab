@@ -443,15 +443,16 @@ enum LocalCSharp {
                     candidates.append(Candidate(display: method.name, insert: method.name + "()", detail: "\(className).\(method.name)(\(method.parameters.joined(separator: ", "))) — метод твоего класса", kind: "method", cursorOffset: -1))
                 }
             }
+            let typeBoost: [String: Int] = ["Console": -6, "Math": -3, "Convert": -2, "String": -2, "List": -3, "Dictionary": -3, "Random": -2, "DateTime": -1, "Exception": 9]
             for typeName in ["Console", "Math", "Convert", "String", "DateTime", "Random", "List", "Dictionary", "HashSet", "Queue", "Stack", "StringBuilder", "Task", "Thread", "Environment", "Guid", "Exception"] {
-                candidates.append(Candidate(display: typeName, insert: typeName, detail: "Тип \(typeName) — после него поставь точку", kind: "class"))
+                candidates.append(Candidate(display: typeName, insert: typeName, detail: "Тип \(typeName) — после него поставь точку", kind: "class", boost: typeBoost[typeName] ?? 0))
             }
             for keyword in keywords {
                 let needsSpace = ["using", "namespace", "class", "struct", "interface", "enum", "return", "new", "throw", "case"].contains(keyword)
                 candidates.append(Candidate(display: keyword, insert: keyword + (needsSpace ? " " : ""), detail: "Ключевое слово C#", kind: "keyword", boost: 3))
             }
             candidates += [
-                Candidate(display: "Console.WriteLine", insert: "Console.WriteLine()", detail: "void WriteLine(object value) — печать с переводом строки", kind: "snippet", cursorOffset: -1, boost: -1),
+                Candidate(display: "Console.WriteLine", insert: "Console.WriteLine()", detail: "void WriteLine(object value) — печать с переводом строки", kind: "snippet", cursorOffset: -1, boost: -7),
                 Candidate(display: "Console.ReadLine", insert: "Console.ReadLine()", detail: "string ReadLine() — чтение строки ввода", kind: "snippet", cursorOffset: -1),
                 Candidate(display: "if", insert: "if () {\n    \n}", detail: "if (условие) { } — ветвление", kind: "snippet", cursorOffset: -11),
                 Candidate(display: "while", insert: "while () {\n    \n}", detail: "while (условие) { } — цикл", kind: "snippet", cursorOffset: -11),
@@ -473,6 +474,8 @@ enum LocalCSharp {
             else if name.hasPrefix(lowered) { value -= 50 }
             else if name.contains(lowered) { value -= 10 }
             else { value += 1000 }
+            if name.hasSuffix("exception") && !lowered.contains("exception") && lowered.count < 4 { value += 90 }
+            if candidate.display.count > 24 { value += 18 }
             switch candidate.kind {
             case "variable": value -= 6
             case "method": value -= 5
@@ -496,7 +499,7 @@ enum LocalCSharp {
             }
             .filter { seen.insert($0.display).inserted }
         _ = isMemberAccess
-        return ranked.prefix(40).map {
+        return ranked.prefix(24).map {
             CompletionItem(displayText: $0.display, insertText: $0.insert, detail: $0.detail, kind: $0.kind, cursorOffset: $0.cursorOffset)
         }
     }

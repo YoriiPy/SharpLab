@@ -335,6 +335,7 @@ struct WorkspaceView: View {
     @State private var editorScrollY: CGFloat = 0
     @State private var focusMode = false
     @State private var splitConsole = false
+    @State private var dismissedHintKey = ""
     @Environment(\.dismiss) private var dismissWorkspace
 
     var body: some View {
@@ -377,10 +378,10 @@ struct WorkspaceView: View {
                 Button { showFiles = true } label: { Image(systemName: "folder") }.accessibilityLabel("Файлы проекта")
                 Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Поиск и навигация")
                 Button { showTutor = true } label: { Image(systemName: "brain.head.profile") }.accessibilityLabel("Учебный ИИ")
-                Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Отменить")
-                Button { command = .redo } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Повторить")
-                Button { command = .hideKeyboard } label: { Image(systemName: "keyboard.chevron.compact.down") }
                 Menu {
+                    Button { command = .undo } label: { Label("Отменить", systemImage: "arrow.uturn.backward") }
+                    Button { command = .redo } label: { Label("Повторить", systemImage: "arrow.uturn.forward") }
+                    Button { command = .hideKeyboard } label: { Label("Скрыть клавиатуру", systemImage: "keyboard.chevron.compact.down") }
                     Button { command = .duplicateLine } label: { Label("Дублировать строку", systemImage: "plus.square.on.square") }
                     Button { command = .deleteLine } label: { Label("Удалить строку", systemImage: "trash") }
                     Button { command = .toggleComment } label: { Label("Комментарий строки", systemImage: "text.bubble") }
@@ -459,21 +460,26 @@ struct WorkspaceView: View {
 
     @ViewBuilder
     private var tutorHintBar: some View {
-        if let firstError = diagnostics.first(where: { $0.severity == "Error" }) {
-            Button { showTutor = true } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
-                    Text(TutorAI.explain(diagnostic: firstError))
-                        .font(.caption)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Spacer()
-                    Image(systemName: "brain.head.profile").foregroundStyle(.green)
+        if let firstError = diagnostics.first(where: { $0.severity == "Error" }),
+           dismissedHintKey != "\(firstError.code ?? ""):\(firstError.line)" {
+            HStack(spacing: 6) {
+                Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).font(.caption)
+                Text(TutorAI.explain(diagnostic: firstError))
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 2)
+                Button { showTutor = true } label: {
+                    Image(systemName: "brain.head.profile").foregroundStyle(.green).font(.caption)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .accessibilityLabel("Открыть учебный ИИ")
+                Button { dismissedHintKey = "\(firstError.code ?? ""):\(firstError.line)" } label: {
+                    Image(systemName: "xmark").font(.caption2).foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Скрыть подсказку")
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
             .background(Color.orange.opacity(0.14))
         }
     }
@@ -526,10 +532,11 @@ struct WorkspaceView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let signatureHelp {
                     Text(signatureHelp)
-                        .font(.caption.monospaced())
-                        .lineLimit(2)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
+                        .font(.caption2.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -558,8 +565,8 @@ struct WorkspaceView: View {
                             }
                         }
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
                         .background(current == file ? Color.green.opacity(0.22) : Color.secondary.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -571,16 +578,16 @@ struct WorkspaceView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
         }
-        .background(.bar)
+        .background(store.settings.theme.panel.color)
     }
 
     private func completionPopup(landscape: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "text.cursor").foregroundStyle(.green)
-                Text("Подсказки • локально, сразу").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                Text("Подсказки").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 Spacer()
                 Text("\(completions.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -608,8 +615,8 @@ struct WorkspaceView: View {
                                     Text("первая").font(.caption2).foregroundStyle(.green)
                                 }
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(index == 0 ? Color.green.opacity(0.16) : Color.clear)
                         }
@@ -618,9 +625,9 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: landscape ? 132 : 252)
+            .frame(maxHeight: landscape ? 132 : 218)
         }
-        .frame(maxWidth: landscape ? 330 : 380, alignment: .leading)
+        .frame(maxWidth: landscape ? 330 : 340, alignment: .leading)
         .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.25)))
         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
@@ -722,25 +729,24 @@ struct WorkspaceView: View {
             .tint(.green)
             .accessibilityLabel("Учебный ИИ")
 
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    Circle().fill(store.settings.offlineMode == true ? Color.orange : Color.green).frame(width: 6, height: 6)
-                    Text(status).font(.caption2).lineLimit(1).truncationMode(.tail)
-                }
-                Text(store.settings.offlineMode == true ? "C# • UTF-8 • офлайн" : "C# • UTF-8 • онлайн")
+            HStack(spacing: 4) {
+                Circle().fill(store.settings.offlineMode == true ? Color.orange : Color.green).frame(width: 6, height: 6)
+                Text(store.settings.offlineMode == true ? "офлайн" : "онлайн")
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(0)
 
+            Spacer(minLength: 2)
             Text("Ln \(currentLine):\(currentColumn)")
-                .font(.caption.monospacedDigit())
+                .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(.bar)
+        .frame(height: 38)
+        .background(store.settings.theme.panel.color)
     }
 
     private var currentLine: Int {
@@ -800,10 +806,8 @@ struct WorkspaceView: View {
     private var breadcrumbBar: some View {
         Button { showOutline = true } label: {
             HStack(spacing: 4) {
-                Image(systemName: "folder.fill").foregroundStyle(.green)
-                Text(project.name).lineLimit(1)
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                Text(current?.name ?? "—").lineLimit(1)
+                Image(systemName: "doc.text.fill").foregroundStyle(store.settings.theme.accent.color).font(.caption2)
+                Text(current?.name ?? "—").lineLimit(1).truncationMode(.middle)
                 ForEach(Array(breadcrumbChain.enumerated()), id: \.offset) { _, symbol in
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
                     Text(symbol).lineLimit(1).foregroundStyle(.green)
@@ -811,9 +815,9 @@ struct WorkspaceView: View {
                 Spacer()
                 Image(systemName: "list.bullet.indent").foregroundStyle(.secondary)
             }
-            .font(.caption.weight(.semibold))
+            .font(.caption2.weight(.semibold))
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .frame(height: 24)
         }
         .buttonStyle(.plain)
         .background(Color.secondary.opacity(0.08))
@@ -1384,12 +1388,36 @@ struct WorkspaceView: View {
     }
 
     private func mergeCompletions(local: [CompletionItem], server: [CompletionItem]) -> [CompletionItem] {
-        var seen = Set<String>()
-        var merged: [CompletionItem] = []
-        for item in local + server where seen.insert(item.displayText.lowercased()).inserted {
-            merged.append(item)
+        let typed = currentWord().lowercased()
+        let frequency: [String: Int] = [
+            "console": 0, "console.writeline": 0, "writeline": 0, "console.readline": 4, "readline": 4,
+            "math": 8, "list": 10, "dictionary": 12, "string": 14, "int": 16, "bool": 18, "double": 20,
+            "convert": 22, "random": 24, "datetime": 28, "task": 32, "exception": 60
+        ]
+        func rank(_ item: CompletionItem, localIndex: Int?) -> Int {
+            let name = item.displayText.lowercased()
+            var value = localIndex.map { $0 * 2 } ?? 70
+            if let frequent = frequency[name] { value += frequent - 40 }
+            if !typed.isEmpty {
+                if name == typed { value -= 60 }
+                else if name.hasPrefix(typed) { value -= 35 }
+                else if name.contains(typed) { value -= 8 }
+                else { value += 120 }
+            }
+            if name.hasSuffix("exception") && !typed.contains("exception") { value += 110 }
+            if item.displayText.count > 24 { value += 25 }
+            if (item.kind ?? "").lowercased().contains("keyword") { value += 6 }
+            return value
         }
-        return merged
+        var seen = Set<String>()
+        var scored: [(Int, CompletionItem)] = []
+        for (index, item) in local.enumerated() where seen.insert(item.displayText.lowercased()).inserted {
+            scored.append((rank(item, localIndex: index), item))
+        }
+        for item in server where seen.insert(item.displayText.lowercased()).inserted {
+            scored.append((rank(item, localIndex: nil), item))
+        }
+        return scored.sorted { $0.0 < $1.0 }.prefix(24).map { $0.1 }
     }
 
     private func mergeDiagnostics(local: [DiagnosticItem], server: [DiagnosticItem]) -> [DiagnosticItem] {
