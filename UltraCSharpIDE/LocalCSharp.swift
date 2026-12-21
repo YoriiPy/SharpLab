@@ -932,7 +932,20 @@ enum LocalCSharp {
         return results
     }
 
+    private static var stopRequested = false
+    private static let stopLock = NSLock()
+    static func requestStop() {
+        stopLock.lock(); stopRequested = true; stopLock.unlock()
+    }
+    static var isStopRequested: Bool {
+        stopLock.lock(); defer { stopLock.unlock() }; return stopRequested
+    }
+    private static func resetStop() {
+        stopLock.lock(); stopRequested = false; stopLock.unlock()
+    }
+
     static func run(files: [SourcePayload], stdin: String) -> RunResult {
+        resetStop()
         let localDiagnostics = diagnostics(files: files)
         let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010"].contains($0.code ?? "") }
         if !blocking.isEmpty {
@@ -1309,6 +1322,10 @@ final class LocalInterpreter {
         var parser = StatementParser(text: body)
         while let statement = parser.next() {
             steps += 1
+            if LocalCSharp.isStopRequested {
+                error = "Остановлено пользователем"
+                return .returned(.null)
+            }
             if steps > 200_000 {
                 error = "Локальный запуск остановлен: слишком много шагов"
                 return .returned(.null)
@@ -1366,7 +1383,7 @@ final class LocalInterpreter {
                 if case .returned = flow { return flow }
                 if case .thrown = flow { return flow }
                 steps += 1
-                if steps > 200_000 || !evaluate(condition, env: &env, thisObject: thisObject).truthy { break }
+                if LocalCSharp.isStopRequested || steps > 200_000 || !evaluate(condition, env: &env, thisObject: thisObject).truthy { break }
             }
             return .normal
         }
@@ -1374,6 +1391,7 @@ final class LocalInterpreter {
             guard let condition = parenthesized(trimmed), let block = blockBody(trimmed) else { return .normal }
             while evaluate(condition, env: &env, thisObject: thisObject).truthy {
                 steps += 1
+                if LocalCSharp.isStopRequested { error = "Остановлено пользователем"; break }
                 if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
                 let flow = execute(body: block, env: &env, thisObject: thisObject)
                 if case .breakLoop = flow { break }
@@ -1437,7 +1455,8 @@ final class LocalInterpreter {
         for item in items {
             env[variable] = item
             steps += 1
-            if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
+            if LocalCSharp.isStopRequested { error = "Остановлено пользователем"; break }
+                if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
             let flow = execute(body: block, env: &env, thisObject: thisObject)
             if case .breakLoop = flow { break }
             if case .returned = flow { return flow }
@@ -1526,7 +1545,8 @@ final class LocalInterpreter {
         _ = execute(statement: parts[0], env: &env, thisObject: thisObject)
         while evaluate(parts[1], env: &env, thisObject: thisObject).truthy {
             steps += 1
-            if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
+            if LocalCSharp.isStopRequested { error = "Остановлено пользователем"; break }
+                if steps > 200_000 { error = "Локальный запуск остановлен: слишком много шагов"; break }
             let flow = execute(body: block, env: &env, thisObject: thisObject)
             if case .breakLoop = flow { break }
             if case .returned = flow { return flow }

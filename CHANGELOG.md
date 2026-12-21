@@ -1,5 +1,9 @@
 # SharpLab changelog
 
+## 8.1.0
+- Run button becomes a red Stop button while a program runs, in both portrait bottom bar and landscape compact bar; keyboard Run also toggles stop.
+- Local VM checks a stop flag in statements and loops; server run is cancelled through the Swift task.
+
 ## 8.0.2
 - CI iOS job now depends on backend, workflow permissions are split by job, and both jobs have timeouts.
 - CI starts the backend on loopback and runs basic smoke tests before building the IPA.

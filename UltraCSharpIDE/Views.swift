@@ -362,6 +362,7 @@ struct WorkspaceView: View {
     @State private var console = "Готово к запуску."
     @State private var stdin = ""
     @State private var running = false
+    @State private var runTask: Task<Void, Never>?
     @State private var showFiles = false
     @State private var showConsole = false
     @State private var showSearch = false
@@ -770,21 +771,22 @@ struct WorkspaceView: View {
     private var bottomBar: some View {
         HStack(spacing: 6) {
             Button {
-                saveCurrent()
-                consoleTab = diagnostics.contains { $0.severity == "Error" } ? 1 : 0
-                showConsole = true
-                Task { await run() }
+                if running { stopRun() } else {
+                    saveCurrent()
+                    consoleTab = diagnostics.contains { $0.severity == "Error" } ? 1 : 0
+                    showConsole = true
+                    startRun()
+                }
             } label: {
-                Label(running ? "…" : "Пуск", systemImage: "play.fill")
+                Label(running ? "Стоп" : "Пуск", systemImage: running ? "stop.fill" : "play.fill")
                     .font(.subheadline.weight(.bold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
-            .tint(.green)
-            .disabled(running)
-            .accessibilityLabel("Запустить программу")
+            .tint(running ? .red : .green)
+            .accessibilityLabel(running ? "Остановить программу" : "Запустить программу")
 
             Button { consoleTab = 0; showConsole = true } label: {
                 Label("Консоль", systemImage: "terminal")
@@ -922,11 +924,24 @@ struct WorkspaceView: View {
         return chain
     }
 
+    private func startRun() {
+        runTask?.cancel()
+        runTask = Task { await run() }
+    }
+
+    private func stopRun() {
+        LocalCSharp.requestStop()
+        runTask?.cancel()
+        console = "Остановлено пользователем."
+        status = "Остановлено"
+    }
+
     private func runFromKeyboard() {
+        if running { stopRun(); return }
         saveCurrent()
         consoleTab = diagnostics.contains { $0.severity == "Error" } ? 1 : 0
         if !splitConsole { showConsole = true }
-        Task { await run() }
+        startRun()
     }
 
     private var compactTopBar: some View {
@@ -970,13 +985,13 @@ struct WorkspaceView: View {
             Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
                 .accessibilityLabel("Отменить")
             Button { runFromKeyboard() } label: {
-                Label(running ? "…" : "Пуск", systemImage: "play.fill")
+                Label(running ? "Стоп" : "Пуск", systemImage: running ? "stop.fill" : "play.fill")
                     .font(.caption.weight(.bold))
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
-            .tint(store.settings.theme.accent.color)
-            .disabled(running)
+            .tint(running ? .red : store.settings.theme.accent.color)
+            .accessibilityLabel(running ? "Остановить программу" : "Запустить программу")
         }
         .padding(.horizontal, 10)
         .frame(height: 34)
@@ -1596,6 +1611,11 @@ struct WorkspaceView: View {
             let localResult = await Task.detached(priority: .userInitiated) {
                 LocalCSharp.run(files: payloads, stdin: stdin)
             }.value
+            if Task.isCancelled || localResult.stderr == "Остановлено пользователем" {
+                console = "Остановлено пользователем."
+                status = "Остановлено"
+                return
+            }
             showRunResult(localResult)
             return
         }
@@ -1609,7 +1629,12 @@ struct WorkspaceView: View {
             let result = try await client.run(files: payloads, stdin: stdin)
             showRunResult(result)
         } catch {
-            console = "Этот фрагмент на телефоне исполнить нельзя, сети нет."
+            if Task.isCancelled {
+                console = "Остановлено пользователем."
+                status = "Остановлено"
+            } else {
+                console = "Этот фрагмент на телефоне исполнить нельзя, сети нет."
+            }
         }
     }
 
