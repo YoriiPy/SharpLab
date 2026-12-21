@@ -69,7 +69,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.7.7
-          name: SharpLab 2.7.7
-          body: "SharpLab latest — Convert.ToBoolean local."
+          tag_name: v2.7.8
+          name: SharpLab 2.7.8
+          body: "SharpLab latest — Russian Run button."
           files: SharpLab.ipa

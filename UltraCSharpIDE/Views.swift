@@ -468,7 +468,7 @@ struct WorkspaceView: View {
                 showConsole = true
                 Task { await run() }
             } label: {
-                Label(running ? "Запуск…" : "Run", systemImage: "play.fill")
+                Label(running ? "Запуск…" : "Запустить", systemImage: "play.fill")
                     .font(.headline)
             }
             .buttonStyle(.borderedProminent)
