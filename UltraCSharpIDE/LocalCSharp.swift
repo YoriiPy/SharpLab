@@ -300,6 +300,7 @@ enum LocalCSharp {
             ("Length и Count", "using System; using System.Collections.Generic; class P{static void Main(){int[] a={1,2,3}; var l=new List<int>{1,2,3,4}; Console.WriteLine(a.Length+l.Count);}}", "7"),
             ("double и format", "using System; class P{static void Main(){double x=1.5; int format=0; format=5; Console.WriteLine(x+format);}}", "6.5"),
             ("Присваивание сравнения", "using System; class P{static void Main(){bool ok=false; int x=2; ok=x==2; Console.WriteLine(ok);}}", "True"),
+            ("this поле", "using System; class Player{public int Health; public Player(int health){this.Health=health;}} class P{static void Main(){var p=new Player(100); Console.WriteLine(p.Health);}}", "100"),
             ("Строки", "using System; class P{static void Main(){string s=\" SharpLab \"; Console.WriteLine(s.Trim().ToUpper());}}", "SHARPLAB")
         ]
         return cases.map { name, code, expected in
@@ -1016,6 +1017,10 @@ final class LocalInterpreter {
                 }
             }
         }
+        if clean.hasPrefix("this."), let thisObject {
+            thisObject.fields[String(clean.dropFirst(5))] = value
+            return
+        }
         if clean.contains(".") {
             let parts = clean.split(separator: ".").map(String.init)
             if parts.count == 2, let stored = env[parts[0]], case .object(let object) = stored {
@@ -1602,6 +1607,9 @@ private struct ExpressionParser {
                             default: break
                             }
                         }
+                    }
+                    if parts[0] == "this", let thisObject {
+                        return thisObject.fields[parts[1]] ?? .null
                     }
                     if let stored = env[parts[0]], case .object(let object) = stored {
                         return object.fields[parts[1]] ?? .null
