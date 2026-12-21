@@ -43,6 +43,16 @@ var analyzeCache = new ConcurrentDictionary<string, AnalyzeDto>();
 var runDllCache = new ConcurrentDictionary<string, byte[]>();
 var runSemaphore = new SemaphoreSlim(2, 2);
 var analyzeSemaphore = new SemaphoreSlim(4, 4);
+async Task<IResult> WithAnalysisSlot(HttpContext context, Func<CancellationToken, Task<IResult>> work)
+{
+    if (!await analyzeSemaphore.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+    deadline.CancelAfter(TimeSpan.FromSeconds(10));
+    try { return await work(deadline.Token); }
+    catch (OperationCanceledException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
+    finally { analyzeSemaphore.Release(); }
+}
 string CacheKey(object value) => Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value)));
 bool ValidFiles(IReadOnlyList<SourceFile>? files) =>
     files is not null && files.Count <= 32
@@ -105,7 +115,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     ok = true,
     service = "SharpLab Roslyn",
-    version = "8.5.0",
+    version = "8.6.0",
     sandbox = sandboxAvailable,
     features = new[] { "analyze", "complete", "diagnostics", "definition", "references", "rename", "codefix", "run", "pairing" },
     limits = new { maxFiles = 32, maxFileBytes = 128 * 1024, maxTotalBytes = 512 * 1024, maxStdinBytes = 64 * 1024 }
@@ -167,10 +177,10 @@ app.MapPost("/api/diagnostics", (DiagnosticsRequest request, HttpContext context
     return Results.Ok(ReadDiagnostics(compilation, context.RequestAborted));
 });
 
-app.MapPost("/api/complete", async (CompletionRequest request) =>
+app.MapPost("/api/complete", async (CompletionRequest request, HttpContext context) =>
 {
     if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
-    return Results.Ok(await GetCompletions(request));
+    return await WithAnalysisSlot(context, async Task<IResult> (CancellationToken token) => Results.Ok(await GetCompletions(request, token)));
 });
 
 app.MapPost("/api/analyze", async (CompletionRequest request, HttpContext context) =>
@@ -232,7 +242,7 @@ async Task<AnalyzeDto> AnalyzeOnce(CompletionRequest request, CancellationToken 
     return new AnalyzeDto(diagnostics, result.ToArray());
 }
 
-async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
+async Task<CompletionDto[]> GetCompletions(CompletionRequest request, CancellationToken cancellationToken = default)
 {
     using var workspace = new AdhocWorkspace(completionHost);
     var projectId = ProjectId.CreateNewId();
@@ -257,13 +267,13 @@ async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
         return Array.Empty<CompletionDto>();
 
     var document = solution.GetDocument(targetId)!;
-    var text = await document.GetTextAsync();
+    var text = await document.GetTextAsync(cancellationToken);
     var position = Math.Clamp(request.Position, 0, text.Length);
     var service = CompletionService.GetService(document);
     if (service is null)
         return Array.Empty<CompletionDto>();
 
-    var completions = await service.GetCompletionsAsync(document, position);
+    var completions = await service.GetCompletionsAsync(document, position, cancellationToken: cancellationToken);
     if (completions is null)
         return Array.Empty<CompletionDto>();
 
@@ -275,7 +285,7 @@ async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
         .ToArray();
     foreach (var (item, index) in uniqueItems.Select((item, index) => (item, index)))
     {
-        var description = index < 25 ? await service.GetDescriptionAsync(document, item) : null;
+        var description = index < 25 ? await service.GetDescriptionAsync(document, item, cancellationToken) : null;
         var detail = description?.Text;
         if (!string.IsNullOrWhiteSpace(detail) && detail.Length > 180)
             detail = detail[..180] + "…";
@@ -294,28 +304,35 @@ async Task<CompletionDto[]> GetCompletions(CompletionRequest request)
 }
 
 
-app.MapPost("/api/definition", async (CompletionRequest request) =>
+app.MapPost("/api/definition", async (CompletionRequest request, HttpContext context) =>
 {
     if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
-    var document = CreateDocument(request);
+    return await WithAnalysisSlot(context, async Task<IResult> (CancellationToken token) =>
+    {
+    var (document, workspace) = CreateDocument(request);
+    using var _workspace = workspace;
     if (document is null) return Results.Ok(Array.Empty<LocationDto>());
-    var rootNode = await document.GetSyntaxRootAsync();
-    var model = await document.GetSemanticModelAsync();
+    var rootNode = await document.GetSyntaxRootAsync(token);
+    var model = await document.GetSemanticModelAsync(token);
     if (rootNode is null || model is null) return Results.Ok(Array.Empty<LocationDto>());
     var position = Math.Clamp(request.Position, 0, rootNode.FullSpan.Length);
     var node = rootNode.FindToken(Math.Max(0, position - 1)).Parent;
     var symbol = node is null ? null : model.GetSymbolInfo(node).Symbol ?? model.GetDeclaredSymbol(node);
     if (symbol is null) return Results.Ok(Array.Empty<LocationDto>());
     return Results.Ok(symbol.Locations.Where(x => x.IsInSource).Select(ToLocation).ToArray());
+    });
 });
 
-app.MapPost("/api/references", async (CompletionRequest request) =>
+app.MapPost("/api/references", async (CompletionRequest request, HttpContext context) =>
 {
     if (!ValidFiles(request.Files)) return Results.BadRequest(new { error = "Invalid files" });
-    var document = CreateDocument(request);
+    return await WithAnalysisSlot(context, async Task<IResult> (CancellationToken token) =>
+    {
+    var (document, workspace) = CreateDocument(request);
+    using var _workspace = workspace;
     if (document is null) return Results.Ok(Array.Empty<LocationDto>());
-    var rootNode = await document.GetSyntaxRootAsync();
-    var model = await document.GetSemanticModelAsync();
+    var rootNode = await document.GetSyntaxRootAsync(token);
+    var model = await document.GetSemanticModelAsync(token);
     if (rootNode is null || model is null) return Results.Ok(Array.Empty<LocationDto>());
     var position = Math.Clamp(request.Position, 0, rootNode.FullSpan.Length);
     var node = rootNode.FindToken(Math.Max(0, position - 1)).Parent;
@@ -325,11 +342,13 @@ app.MapPost("/api/references", async (CompletionRequest request) =>
     foreach (var doc in document.Project.Documents)
     {
         if (locations.Count >= 200) break;
-        var docRoot = await doc.GetSyntaxRootAsync();
-        var docModel = await doc.GetSemanticModelAsync();
+        token.ThrowIfCancellationRequested();
+        var docRoot = await doc.GetSyntaxRootAsync(token);
+        var docModel = await doc.GetSemanticModelAsync(token);
         if (docRoot is null || docModel is null) continue;
         foreach (var candidateNode in docRoot.DescendantNodes())
         {
+            token.ThrowIfCancellationRequested();
             var candidate = docModel.GetSymbolInfo(candidateNode).Symbol ?? docModel.GetDeclaredSymbol(candidateNode);
             if (candidate is not null && SymbolEqualityComparer.Default.Equals(candidate, symbol))
                 locations.Add(ToLocation(candidateNode.GetLocation()));
@@ -337,9 +356,10 @@ app.MapPost("/api/references", async (CompletionRequest request) =>
         }
     }
     return Results.Ok(locations.Distinct().ToArray());
+    });
 });
 
-Document? CreateDocument(CompletionRequest request)
+(Document?, AdhocWorkspace) CreateDocument(CompletionRequest request)
 {
     var workspace = new AdhocWorkspace(completionHost);
     var projectId = ProjectId.CreateNewId();
@@ -356,7 +376,7 @@ Document? CreateDocument(CompletionRequest request)
         solution = solution.AddDocument(documentId, file.Path, SourceText.From(file.Text, Encoding.UTF8), filePath: file.Path);
         if (file.Path == request.Path) targetId = documentId;
     }
-    return targetId is null ? null : solution.GetDocument(targetId);
+    return (targetId is null ? null : solution.GetDocument(targetId), workspace);
 }
 
 static LocationDto ToLocation(Location location)
@@ -369,13 +389,16 @@ static LocationDto ToLocation(Location location)
 }
 
 
-app.MapPost("/api/rename", async (RenameRequest request) =>
+app.MapPost("/api/rename", async (RenameRequest request, HttpContext context) =>
 {
     if (!ValidFiles(request.Files) || !IsValidIdentifier(request.NewName)) return Results.BadRequest(new { error = "Invalid rename request" });
-    var document = CreateDocument(new CompletionRequest(request.Files, request.Path, request.Position));
+    return await WithAnalysisSlot(context, async Task<IResult> (CancellationToken token) =>
+    {
+    var (document, workspace) = CreateDocument(new CompletionRequest(request.Files, request.Path, request.Position));
+    using var _workspace = workspace;
     if (document is null) return Results.Ok(request.Files);
-    var rootNode = await document.GetSyntaxRootAsync();
-    var model = await document.GetSemanticModelAsync();
+    var rootNode = await document.GetSyntaxRootAsync(token);
+    var model = await document.GetSemanticModelAsync(token);
     if (rootNode is null || model is null) return Results.Ok(request.Files);
     var position = Math.Clamp(request.Position, 0, rootNode.FullSpan.Length);
     var node = rootNode.FindToken(Math.Max(0, position - 1)).Parent;
@@ -384,9 +407,10 @@ app.MapPost("/api/rename", async (RenameRequest request) =>
     var result = new List<SourceFile>();
     foreach (var doc in document.Project.Documents)
     {
-        var docRoot = await doc.GetSyntaxRootAsync();
-        var docModel = await doc.GetSemanticModelAsync();
-        var docText = await doc.GetTextAsync();
+        token.ThrowIfCancellationRequested();
+        var docRoot = await doc.GetSyntaxRootAsync(token);
+        var docModel = await doc.GetSemanticModelAsync(token);
+        var docText = await doc.GetTextAsync(token);
         if (docRoot is null || docModel is null)
         {
             result.Add(new SourceFile(doc.FilePath ?? doc.Name, docText.ToString()));
@@ -399,8 +423,8 @@ app.MapPost("/api/rename", async (RenameRequest request) =>
             if (candidate is not null && SymbolEqualityComparer.Default.Equals(candidate, symbol))
             {
                 // Prefer the identifier token inside the node.
-                var token = candidateNode.DescendantTokens().FirstOrDefault(t => t.Text == symbol.Name);
-                if (token != default) spans.Add(token.Span);
+                var identifierToken = candidateNode.DescendantTokens().FirstOrDefault(t => t.Text == symbol.Name);
+                if (identifierToken != default) spans.Add(identifierToken.Span);
             }
         }
         var updated = docText.ToString();
@@ -411,6 +435,7 @@ app.MapPost("/api/rename", async (RenameRequest request) =>
         result.Add(new SourceFile(doc.FilePath ?? doc.Name, updated));
     }
     return Results.Ok(result);
+    });
 });
 
 

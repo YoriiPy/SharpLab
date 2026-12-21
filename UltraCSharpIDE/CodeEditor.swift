@@ -640,7 +640,15 @@ struct CodeEditor: UIViewRepresentable {
                     Self.regexCache[pattern] = compiled
                     regex = compiled
                 } else { continue }
-                for match in regex.matches(in: view.text, range: NSRange(location: 0, length: ns.length)) {
+                let searchRange: NSRange
+                if ns.length > 60_000 {
+                    let center = min(selected.location, ns.length)
+                    let start = max(0, center - 30_000)
+                    searchRange = NSRange(location: start, length: min(60_000, ns.length - start))
+                } else {
+                    searchRange = NSRange(location: 0, length: ns.length)
+                }
+                for match in regex.matches(in: view.text, range: searchRange) {
                     attributed.addAttribute(.foregroundColor, value: color, range: match.range)
                     if bold {
                         attributed.addAttribute(.font, value: UIFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .semibold), range: match.range)
@@ -654,26 +662,30 @@ struct CodeEditor: UIViewRepresentable {
                 value: theme.dark ? UIColor.white.withAlphaComponent(0.06) : UIColor.black.withAlphaComponent(0.05),
                 range: lineRange)
             // Matching bracket highlight
-            if cursorLocation > 0 {
-                let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}", ")": "(", "]": "[", "}": "{"]
-                let textChars = Array(view.text)
-                let index = min(cursorLocation - 1, textChars.count - 1)
-                if index >= 0, let match = pairs[textChars[index]] {
-                    let opening = "([{".contains(textChars[index])
+            if cursorLocation > 0 && cursorLocation <= ns.length {
+                // UTF-16 offsets throughout: emoji before the cursor must not
+                // shift bracket matching.
+                let pairs: [String: String] = ["(": ")", "[": "]", "{": "}", ")": "(", "]": "[", "}": "{"]
+                let index = cursorLocation - 1
+                let current = ns.substring(with: NSRange(location: index, length: 1))
+                if let match = pairs[current] {
+                    let opening = "([{".contains(current)
                     var depth = 0
                     var scan = index
-                    while scan >= 0 && scan < textChars.count {
-                        if textChars[scan] == textChars[index] { depth += 1 }
-                        if textChars[scan] == match {
+                    var scanned = 0
+                    while scan >= 0 && scan < ns.length && scanned < 20_000 {
+                        let char = ns.substring(with: NSRange(location: scan, length: 1))
+                        if char == current { depth += 1 }
+                        if char == match {
                             depth -= 1
                             if depth == 0 {
-                                let nsIndex = (String(textChars.prefix(scan)) as NSString).length
                                 attributed.addAttribute(.backgroundColor, value: UIColor.systemGreen.withAlphaComponent(0.35),
-                                    range: NSRange(location: nsIndex, length: 1))
+                                    range: NSRange(location: scan, length: 1))
                                 break
                             }
                         }
                         scan += opening ? 1 : -1
+                        scanned += 1
                     }
                 }
             }

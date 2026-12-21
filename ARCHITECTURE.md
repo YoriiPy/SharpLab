@@ -84,3 +84,13 @@ No JIT is embedded in the app. A local tutor AI is included for learning: it exp
 - Local tutor AI: style score, error history, weakest-area mini-task, quiz with Знал/Не знал stats and weakest-question selection. No ready-made code generation.
 - Backend token is stored in iOS Keychain; server endpoints validate file payloads; user code runs in a bwrap sandbox without network, separate dotnet process with RyuJIT flags.
 - Local numeric safety: NaN/Infinity formatting like C#, unchecked integer wrap instead of Swift traps, clamped conversions.
+
+## Update 2026-12-21 night (8.x)
+
+- Run is local-first with one Пуск and no mode indicator: local errors block the run, unsupported constructs go to the server when online and fail honestly offline. The button becomes Стоп while running.
+- Backend sandbox is fail-closed outside loopback, unshares PID/IPC/UTS, drops capabilities, caps the GC heap at 256 MB, and health reports sandbox availability. Pairing claim/approve are atomic and issued tokens are stored hashed.
+- CI iOS depends on backend and runs basic backend smoke on loopback before packaging the IPA.
+- NWPathMonitor plus exponential backoff keep local analysis instant when the server is unreachable.
+- Keyboard height presets are exact: portrait 196/236/276 pt, landscape 120/150/174 pt.
+- Tutor output is sanitized against ready-made solutions and error history covers 7 days. Custom themes export/import as JSON by token role.
+- Vec3 is a local learning double (x/y/z, Length, Normalized, Distance, Dot, Cross), explicitly not UnityEngine.

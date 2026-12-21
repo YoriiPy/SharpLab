@@ -30,7 +30,11 @@ enum LocalValue {
             return String(value)
         case .bool(let value): return value ? "True" : "False"
         case .string(let value): return value
-        case .object(let value): return value.className
+        case .object(let value):
+            if value.className == "Vec3" {
+                return "Vec3(\(value.fields["x"]?.text ?? "0"), \(value.fields["y"]?.text ?? "0"), \(value.fields["z"]?.text ?? "0"))"
+            }
+            return value.className
         case .array(let values): return "[" + values.map { $0.text }.joined(separator: ", ") + "]"
         case .dictionary(let values): return "{" + values.keys.sorted().map { "\($0): \(values[$0]?.text ?? "")" }.joined(separator: ", ") + "}"
         case .null: return ""
@@ -81,7 +85,7 @@ struct LocalClass {
 }
 
 enum LocalCSharp {
-    static let keywords = ["using", "namespace", "class", "struct", "interface", "enum", "public", "private", "protected", "static", "void", "int", "double", "float", "bool", "string", "char", "var", "if", "else", "while", "for", "foreach", "return", "break", "continue", "new", "true", "false", "null", "this", "base", "switch", "case", "default", "try", "catch", "finally", "throw", "async", "await", "Task", "List", "Dictionary", "Console", "Math", "Convert", "String", "DateTime", "Random"]
+    static let keywords = ["using", "namespace", "class", "struct", "interface", "enum", "public", "private", "protected", "static", "void", "int", "double", "float", "bool", "string", "char", "var", "if", "else", "while", "for", "foreach", "return", "break", "continue", "new", "true", "false", "null", "this", "base", "switch", "case", "default", "try", "catch", "finally", "throw", "async", "await", "Task", "List", "Dictionary", "Console", "Math", "Convert", "String", "DateTime", "Random", "Vec3"]
     struct DocumentationItem { let title: String; let signature: String; let text: String }
     static let documentation: [DocumentationItem] = [
         DocumentationItem(title: "Console.WriteLine", signature: "void WriteLine(object value)", text: "Печатает значение и перевод строки. Пример: Console.WriteLine(\"Привет\");"),
@@ -100,6 +104,7 @@ enum LocalCSharp {
         DocumentationItem(title: "int.TryParse", signature: "if (int.TryParse(text, out var n))", text: "Безопасный разбор числа: true и значение в n, если получилось; иначе false и 0."),
         DocumentationItem(title: "try/catch", signature: "try { } catch (Exception ex) { }", text: "Обработка исключений. Локально поддерживается частично, полный вариант на сервере."),
         DocumentationItem(title: "async/await", signature: "await Task.Delay(100);", text: "Асинхронность. Локально упрощённая синхронная форма, полный вариант на сервере."),
+        DocumentationItem(title: "Vec3", signature: "Vec3 v = new Vec3(1, 2, 3);", text: "Учебный вектор SharpLab: x, y, z, Length, Normalized(), Vec3.Distance(a, b), Dot, Cross. Это не UnityEngine, а локальный двойник для учёбы."),
         DocumentationItem(title: "Файлы и потоки", signature: "File.ReadAllText(path)", text: "Файловый ввод-вывод и потоки выполняются на сервере в sandbox, не локально."),
         DocumentationItem(title: "Dictionary<TKey,TValue>", signature: "Dictionary<string,int> map = new();", text: "Словарь ключ-значение для быстрого поиска по ключу."),
         DocumentationItem(title: "string.Length", signature: "int Length { get; }", text: "Количество символов в строке."),
@@ -332,6 +337,16 @@ enum LocalCSharp {
             MemberInfo("Random", "class", "class Random", "Случайные числа"),
             MemberInfo("Exception", "class", "class Exception", "Базовое исключение"),
             MemberInfo("Collections", "namespace", "namespace System.Collections", "Коллекции: List, Dictionary")
+        ],
+        "Vec3": [
+            MemberInfo("x", "field", "double x", "Координата X"),
+            MemberInfo("y", "field", "double y", "Координата Y"),
+            MemberInfo("z", "field", "double z", "Координата Z"),
+            MemberInfo("Length", "property", "double Length { get; }", "Длина вектора"),
+            MemberInfo("Normalized", "method", "Vec3 Normalized()", "Вектор длиной 1 в ту же сторону"),
+            MemberInfo("Distance", "method", "static double Distance(Vec3 a, Vec3 b)", "Расстояние между точками"),
+            MemberInfo("Dot", "method", "static double Dot(Vec3 a, Vec3 b)", "Скалярное произведение"),
+            MemberInfo("Cross", "method", "static Vec3 Cross(Vec3 a, Vec3 b)", "Векторное произведение")
         ],
         "Array": [
             MemberInfo("Length", "property", "int Length { get; }", "Количество элементов массива"),
@@ -881,6 +896,7 @@ enum LocalCSharp {
             ("char и Convert", "using System; class P{static void Main(){Console.WriteLine(char.IsDigit('7')); Console.WriteLine(char.ToUpper('a')); Console.WriteLine(Convert.ToInt64(\"42\") + 1);}}", "True\nA\n43"),
             ("double.NaN и Infinity", "using System; class P{static void Main(){Console.WriteLine(double.NaN); Console.WriteLine(double.PositiveInfinity); Console.WriteLine(double.MaxValue > 0);}}", "NaN\nInfinity\nTrue"),
             ("string.Empty", "using System; class P{static void Main(){string s=string.Empty; Console.WriteLine(s.Length);}}", "0"),
+            ("Vec3 учебный", "using System; class P{static void Main(){var a=new Vec3(3,4,0); var b=new Vec3(0,0,0); Console.WriteLine(a.Length); Console.WriteLine(Vec3.Distance(a,b)); var n=a.Normalized(); Console.WriteLine(n.x);}}", "5\n5\n0.6"),
             ("Math Exp Log", "using System; class P{static void Main(){Console.WriteLine(Math.Round(Math.Log(Math.Exp(2))));}}", "2"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
@@ -1655,6 +1671,43 @@ final class LocalInterpreter {
             if inputLines.isEmpty { return .string("") }
             return .string(inputLines.removeFirst())
         }
+        if name.hasPrefix("Vec3.") {
+            func vec(_ value: LocalValue?) -> (Double, Double, Double) {
+                if case .object(let object) = value ?? .null {
+                    return (object.fields["x"]?.number ?? 0, object.fields["y"]?.number ?? 0, object.fields["z"]?.number ?? 0)
+                }
+                return (0, 0, 0)
+            }
+            let a = vec(arguments.first)
+            let b = vec(arguments.dropFirst().first)
+            switch String(name.dropFirst(5)) {
+            case "Distance":
+                return .double(sqrt(pow(a.0-b.0, 2) + pow(a.1-b.1, 2) + pow(a.2-b.2, 2)))
+            case "Dot":
+                return .double(a.0*b.0 + a.1*b.1 + a.2*b.2)
+            case "Cross":
+                let object = LocalObject(className: "Vec3")
+                object.fields["x"] = .double(a.1*b.2 - a.2*b.1)
+                object.fields["y"] = .double(a.2*b.0 - a.0*b.2)
+                object.fields["z"] = .double(a.0*b.1 - a.1*b.0)
+                return .object(object)
+            default: return .null
+            }
+        }
+        if name.hasSuffix(".Normalized") {
+            let owner = String(name.split(separator: ".").first ?? "")
+            if let stored = currentEnvValue(owner), case .object(let source) = stored, source.className == "Vec3" {
+                let x = source.fields["x"]?.number ?? 0
+                let y = source.fields["y"]?.number ?? 0
+                let z = source.fields["z"]?.number ?? 0
+                let length = sqrt(x*x + y*y + z*z)
+                let object = LocalObject(className: "Vec3")
+                object.fields["x"] = .double(length == 0 ? 0 : x / length)
+                object.fields["y"] = .double(length == 0 ? 0 : y / length)
+                object.fields["z"] = .double(length == 0 ? 0 : z / length)
+                return .object(object)
+            }
+        }
         if name.hasPrefix("Math.") {
             let values = arguments.map { $0.number }
             switch String(name.dropFirst(5)) {
@@ -1928,6 +1981,13 @@ final class LocalInterpreter {
     }
     fileprivate func makeObject(className: String, arguments: [LocalValue] = []) -> LocalValue {
         if className == "Random" { return .object(LocalObject(className: "Random")) }
+        if className == "Vec3" && classes["Vec3"] == nil {
+            let object = LocalObject(className: "Vec3")
+            object.fields["x"] = .double(arguments.first?.number ?? 0)
+            object.fields["y"] = .double(arguments.dropFirst().first?.number ?? 0)
+            object.fields["z"] = .double(arguments.dropFirst(2).first?.number ?? 0)
+            return .object(object)
+        }
         let object = LocalObject(className: className)
         var chain: [LocalClass] = []
         var current: String? = className
@@ -2579,6 +2639,12 @@ private struct ExpressionParser {
                         return thisObject.fields[parts[1]] ?? .null
                     }
                     if let stored = env[parts[0]], case .object(let object) = stored {
+                        if object.className == "Vec3" && parts[1] == "Length" {
+                            let x = object.fields["x"]?.number ?? 0
+                            let y = object.fields["y"]?.number ?? 0
+                            let z = object.fields["z"]?.number ?? 0
+                            return .double(sqrt(x*x + y*y + z*z))
+                        }
                         return object.fields[parts[1]] ?? .null
                     }
                     if parts[0] == "Math" && parts[1] == "PI" { return .double(Double.pi) }

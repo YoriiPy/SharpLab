@@ -1397,12 +1397,20 @@ struct WorkspaceView: View {
         files = store.files(in: project)
     }
 
-    private func open(_ file: ProjectFile, restoreCursor: Int = 0) {
+    private func open(_ file: ProjectFile, restoreCursor: Int = 0, restoreLine: Int? = nil, restoreColumn: Int? = nil) {
         saveCurrent()
         current = file
         if !openFiles.contains(file) { openFiles.append(file) }
         text = store.read(file, in: project)
-        cursor = max(0, min(restoreCursor, (text as NSString).length))
+        if let restoreLine, let restoreColumn {
+            let lines = text.components(separatedBy: "\n")
+            let lineIndex = max(0, min(restoreLine - 1, max(0, lines.count - 1)))
+            let before = lines.prefix(lineIndex).reduce(0) { $0 + ($1 as NSString).length + 1 }
+            let column = max(0, min(restoreColumn - 1, lines.indices.contains(lineIndex) ? (lines[lineIndex] as NSString).length : 0))
+            cursor = before + column
+        } else {
+            cursor = max(0, min(restoreCursor, (text as NSString).length))
+        }
         completions = []
         saveSession()
         scheduleAnalysis()
@@ -1415,6 +1423,8 @@ struct WorkspaceView: View {
             "open": openFiles.map { $0.relativePath },
             "current": current?.relativePath ?? "",
             "cursor": cursor,
+            "line": currentLine,
+            "column": currentColumn,
             "stdin": stdin
         ]
         UserDefaults.standard.set(data, forKey: sessionKey)
@@ -1430,10 +1440,14 @@ struct WorkspaceView: View {
             stdin = data["stdin"] as? String ?? ""
             let currentPath = data["current"] as? String ?? ""
             let savedCursor = data["cursor"] as? Int ?? 0
+            let savedLine = data["line"] as? Int
+            let savedColumn = data["column"] as? Int
             let savedCurrent = openFiles.first(where: { $0.relativePath == currentPath })
             let mainFile = files.first(where: { $0.name == "Program.cs" }) ?? files.first(where: { $0.isCode })
             if let file = (savedCurrent?.isCode == true ? savedCurrent : mainFile) ?? openFiles.first {
-                open(file, restoreCursor: savedCurrent?.isCode == true ? savedCursor : 0)
+                open(file, restoreCursor: savedCurrent?.isCode == true ? savedCursor : 0,
+                     restoreLine: savedCurrent?.isCode == true ? savedLine : nil,
+                     restoreColumn: savedCurrent?.isCode == true ? savedColumn : nil)
                 return
             }
         }

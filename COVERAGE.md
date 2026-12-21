@@ -35,3 +35,9 @@ Thematic checklist only. No book text is copied into the app or repository.
 
 ## Remaining
 - AST interpreter, reference semantics, overloads, static storage, exception propagation, interfaces implementation checks
+
+## 8.x additions
+- Vec3 learning vector: local yes, not UnityEngine
+- Stop button for local VM and server run: yes
+- Hardware keyboard Cmd+R/S/F, Cmd+/, Cmd+D, Cmd+Shift+K: yes
+- Custom theme JSON by token role: yes

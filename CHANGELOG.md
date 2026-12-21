@@ -1,5 +1,11 @@
 # SharpLab changelog
 
+## 8.6.0
+- Session restore uses saved line and column, not only a raw offset.
+- Vec3 learning vector locally: x/y/z, Length, Normalized, Distance, Dot, Cross, completions, documentation and a self-test. It is not UnityEngine.
+- Backend complete/definition/references/rename share the analysis semaphore with a 10 second deadline and cancellation; workspaces are disposed.
+- Highlighting degrades to a 60K window around the cursor in large files and bracket matching uses UTF-16 offsets so emoji do not shift it.
+
 ## 8.5.0
 - Tutor output is sanitized so long ready-made code fragments become a guiding question instead of a solution.
 - Tutor error history is counted over the last 7 days.

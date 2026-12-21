@@ -14,3 +14,8 @@ SharpLab device check (portrait + landscape, airplane mode + network)
 13. New project templates Монстр добреет and Сейф с кодом run locally.
 14. Tutor quiz: answer, tap Знал/Не знал, next question changes.
 15. Theme switch recolors editor immediately without typing.
+16. Run a long local loop, tap Стоп: console says Остановлено пользователем.
+17. Vec3: new Vec3(3,4,0).Length prints 5 locally in airplane mode.
+18. Settings theme JSON export, change accent hex, import: editor and keyboard recolor.
+19. Hardware keyboard Cmd+R runs, Cmd+R again stops.
+20. Keyboard presets show 196/236/276 portrait and 120/150/174 landscape.
