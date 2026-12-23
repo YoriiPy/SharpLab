@@ -768,6 +768,7 @@ struct WorkspaceView: View {
         .background(store.settings.theme.panel.color)
     }
 
+    @ViewBuilder
     private func completionPopup(landscape: Bool) -> some View {
         if landscape {
             ScrollView(.horizontal, showsIndicators: false) {

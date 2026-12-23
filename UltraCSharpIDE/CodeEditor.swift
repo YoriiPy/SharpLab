@@ -241,7 +241,7 @@ struct CodeEditor: UIViewRepresentable {
         var parent: CodeEditor
         weak var textView: UITextView?
         private var keyboardSignature = ""
-        private var lastLayoutKey = ""
+        var lastLayoutKey = ""
         private var highlightWork: DispatchWorkItem?
         private var lastHighlightKey = ""
         private static var regexCache: [String: NSRegularExpression] = [:]
