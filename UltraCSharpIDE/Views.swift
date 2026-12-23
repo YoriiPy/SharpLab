@@ -138,7 +138,6 @@ struct SettingsView: View {
                         ), in: 1.02...1.35, step: 0.01)
                         Text("\(Int(store.settings.editorLineHeight * 100))%").monospacedDigit()
                     }
-                }
                     Toggle("Номера строк", isOn: Binding(
                         get: { store.settings.lineNumbersVisible },
                         set: { store.settings.showLineNumbers = $0 }
