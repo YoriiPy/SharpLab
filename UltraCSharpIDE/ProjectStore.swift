@@ -377,10 +377,20 @@ final class ProjectStore: ObservableObject {
             if decoded.backendToken.isEmpty {
                 decoded.backendToken = TokenKeychain.read()
             }
+            // One-time comfort migration (8.31): the old 15pt+ default and
+            // tall keyboard ate the code area on iPhone. Clamp once, then
+            // the user's own slider choices are respected forever.
+            if (decoded.comfortVersion ?? 0) < 1 {
+                decoded.fontSize = min(decoded.fontSize, 13)
+                decoded.keyboardScale = min(decoded.keyboardScale ?? 0.82, 0.82)
+                if decoded.lineHeightScale == nil { decoded.lineHeightScale = 1.14 }
+                decoded.comfortVersion = 1
+            }
             settings = decoded
         } else {
             var fresh = IDESettings()
             fresh.backendToken = TokenKeychain.read()
+            fresh.comfortVersion = 1
             settings = fresh
         }
     }

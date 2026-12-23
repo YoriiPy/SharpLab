@@ -12,6 +12,7 @@ enum EditorCommand: Equatable {
     case find(String)
     case duplicateLine, deleteLine, toggleComment
     case moveLineUp, moveLineDown, indentLine, outdentLine, selectLine
+    case lineStart, lineEnd, docStart, docEnd, pageUp, pageDown, wordLeft, wordRight, deleteForward
 }
 
 final class CodeTextView: UITextView {
@@ -21,16 +22,42 @@ final class CodeTextView: UITextView {
     var onCommentShortcut: () -> Void = {}
     var onDuplicateShortcut: () -> Void = {}
     var onDeleteLineShortcut: () -> Void = {}
+    var onToggleKeyboardShortcut: () -> Void = {}
+    var onFontShortcut: (Double) -> Void = { _ in }
+    var onEditorCommand: (EditorCommand) -> Void = { _ in }
+    var onEscapeShortcut: () -> Void = {}
 
     override var keyCommands: [UIKeyCommand]? {
-        [
+        let commands: [UIKeyCommand] = [
             UIKeyCommand(title: "Пуск / Стоп", action: #selector(runShortcut), input: "r", modifierFlags: .command),
+            UIKeyCommand(title: "Пуск / Стоп", action: #selector(runShortcut), input: "\r", modifierFlags: .command),
             UIKeyCommand(title: "Сохранить", action: #selector(saveShortcut), input: "s", modifierFlags: .command),
             UIKeyCommand(title: "Найти", action: #selector(findShortcut), input: "f", modifierFlags: .command),
             UIKeyCommand(title: "Комментарий", action: #selector(commentShortcut), input: "/", modifierFlags: .command),
             UIKeyCommand(title: "Дублировать строку", action: #selector(duplicateShortcut), input: "d", modifierFlags: .command),
-            UIKeyCommand(title: "Удалить строку", action: #selector(deleteLineShortcut), input: "k", modifierFlags: [.command, .shift])
+            UIKeyCommand(title: "Удалить строку", action: #selector(deleteLineShortcut), input: "k", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: "Показать / скрыть клавиатуру", action: #selector(toggleKeyboardShortcut), input: "k", modifierFlags: .command),
+            UIKeyCommand(title: "Выделить строку", action: #selector(selectLineShortcut), input: "l", modifierFlags: .command),
+            UIKeyCommand(title: "Отступ", action: #selector(tabShortcut), input: "\t", modifierFlags: []),
+            UIKeyCommand(title: "Убрать отступ", action: #selector(shiftTabShortcut), input: "\t", modifierFlags: .shift),
+            UIKeyCommand(title: "Начало строки", action: #selector(lineStartShortcut), input: UIKeyCommand.inputHome, modifierFlags: []),
+            UIKeyCommand(title: "Конец строки", action: #selector(lineEndShortcut), input: UIKeyCommand.inputEnd, modifierFlags: []),
+            UIKeyCommand(title: "Начало строки", action: #selector(lineStartShortcut), input: UIKeyCommand.inputLeftArrow, modifierFlags: .command),
+            UIKeyCommand(title: "Конец строки", action: #selector(lineEndShortcut), input: UIKeyCommand.inputRightArrow, modifierFlags: .command),
+            UIKeyCommand(title: "Начало файла", action: #selector(docStartShortcut), input: UIKeyCommand.inputUpArrow, modifierFlags: .command),
+            UIKeyCommand(title: "Конец файла", action: #selector(docEndShortcut), input: UIKeyCommand.inputDownArrow, modifierFlags: .command),
+            UIKeyCommand(title: "Страница вверх", action: #selector(pageUpShortcut), input: UIKeyCommand.inputPageUp, modifierFlags: []),
+            UIKeyCommand(title: "Страница вниз", action: #selector(pageDownShortcut), input: UIKeyCommand.inputPageDown, modifierFlags: []),
+            UIKeyCommand(title: "Слово влево", action: #selector(wordLeftShortcut), input: UIKeyCommand.inputLeftArrow, modifierFlags: .alternate),
+            UIKeyCommand(title: "Слово вправо", action: #selector(wordRightShortcut), input: UIKeyCommand.inputRightArrow, modifierFlags: .alternate),
+            UIKeyCommand(title: "Шрифт крупнее", action: #selector(fontUpShortcut), input: "=", modifierFlags: .command),
+            UIKeyCommand(title: "Шрифт мельче", action: #selector(fontDownShortcut), input: "-", modifierFlags: .command),
+            UIKeyCommand(title: "Шрифт по умолчанию", action: #selector(fontResetShortcut), input: "0", modifierFlags: .command),
+            UIKeyCommand(title: "Стереть вперёд", action: #selector(deleteForwardShortcut), input: "\u{7F}", modifierFlags: []),
+            UIKeyCommand(title: "Закрыть подсказки", action: #selector(escapeShortcut), input: UIKeyCommand.inputEscape, modifierFlags: [])
         ]
+        commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
+        return commands
     }
     @objc private func runShortcut() { onRunShortcut() }
     @objc private func saveShortcut() { onSaveShortcut() }
@@ -38,6 +65,35 @@ final class CodeTextView: UITextView {
     @objc private func commentShortcut() { onCommentShortcut() }
     @objc private func duplicateShortcut() { onDuplicateShortcut() }
     @objc private func deleteLineShortcut() { onDeleteLineShortcut() }
+    @objc private func toggleKeyboardShortcut() { onToggleKeyboardShortcut() }
+    @objc private func selectLineShortcut() { onEditorCommand(.selectLine) }
+    @objc private func tabShortcut() { onEditorCommand(.indentLine) }
+    @objc private func shiftTabShortcut() { onEditorCommand(.outdentLine) }
+    @objc private func lineStartShortcut() { onEditorCommand(.lineStart) }
+    @objc private func lineEndShortcut() { onEditorCommand(.lineEnd) }
+    @objc private func docStartShortcut() { onEditorCommand(.docStart) }
+    @objc private func docEndShortcut() { onEditorCommand(.docEnd) }
+    @objc private func pageUpShortcut() { onEditorCommand(.pageUp) }
+    @objc private func pageDownShortcut() { onEditorCommand(.pageDown) }
+    @objc private func wordLeftShortcut() { onEditorCommand(.wordLeft) }
+    @objc private func wordRightShortcut() { onEditorCommand(.wordRight) }
+    @objc private func fontUpShortcut() { onFontShortcut(0.5) }
+    @objc private func fontDownShortcut() { onFontShortcut(-0.5) }
+    @objc private func fontResetShortcut() { onFontShortcut(0) }
+    @objc private func deleteForwardShortcut() { onEditorCommand(.deleteForward) }
+    @objc private func escapeShortcut() { onEscapeShortcut() }
+}
+
+/// Zero-height input view: software keyboard fully hidden while the
+/// text view stays first responder, so a hardware keyboard keeps working.
+final class HiddenInputView: UIInputView {
+    init() {
+        super.init(frame: .zero, inputViewStyle: .keyboard)
+        allowsSelfSizing = true
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 0) }
 }
 
 struct CodeEditor: UIViewRepresentable {
@@ -50,6 +106,8 @@ struct CodeEditor: UIViewRepresentable {
     var errorRanges: [(Int, Int, Bool)] = []
     var theme: IDETheme = IDETheme.all[0]
     var customKeyboard: Bool = true
+    var hideKeyboard: Bool = false
+    var lineHeightScale: Double = 1.14
     var keyboardScale: Double = 0.92
     var keyRadius: Double = 9
     var intensity: Double = 1.0
@@ -60,6 +118,8 @@ struct CodeEditor: UIViewRepresentable {
     var onFind: () -> Void = {}
     var landscape: Bool = false
     var onFontSize: (Double) -> Void = { _ in }
+    var onToggleKeyboard: () -> Void = {}
+    var onEscape: () -> Void = {}
     var onTextChanged: () -> Void
     var onCursorChanged: () -> Void = {}
     var onQuickInfo: (Int) -> Void = { _ in }
@@ -67,12 +127,40 @@ struct CodeEditor: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    func paragraphStyle() -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        let height = CGFloat(fontSize * lineHeightScale)
+        style.minimumLineHeight = height
+        style.maximumLineHeight = height
+        style.lineSpacing = 0
+        return style
+    }
+
+    func cursorColor() -> UIColor {
+        let accent = theme.accent
+        let luminance = 0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b
+        // Dark accents on dark themes make the caret invisible; lift it
+        // toward the base text color until it reads clearly.
+        if theme.dark && luminance < 0.35 {
+            return accent.mixed(with: theme.base, amount: 0.55).ui
+        }
+        return accent.ui
+    }
+
+    func typingAttributes() -> [NSAttributedString.Key: Any] {
+        [
+            .font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
+            .foregroundColor: theme.base.ui,
+            .paragraphStyle: paragraphStyle()
+        ]
+    }
+
     func makeUIView(context: Context) -> CodeTextView {
         let view = CodeTextView()
         view.delegate = context.coordinator
         view.backgroundColor = theme.bg.ui
         view.textColor = theme.base.ui
-        view.tintColor = theme.accent.ui
+        view.tintColor = cursorColor()
         view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         view.autocapitalizationType = .none
         view.autocorrectionType = .no
@@ -80,7 +168,8 @@ struct CodeEditor: UIViewRepresentable {
         view.smartQuotesType = .no
         view.smartDashesType = .no
         view.smartInsertDeleteType = .no
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 44, bottom: 80, right: 8)
+        view.textContainerInset = UIEdgeInsets(top: 6, left: 36, bottom: 28, right: 4)
+        view.textContainer.lineFragmentPadding = 2
         context.coordinator.textView = view
         wireShortcuts(view, context: context)
         context.coordinator.installKeyboard(in: view)
@@ -92,10 +181,7 @@ struct CodeEditor: UIViewRepresentable {
         pinch.delegate = context.coordinator
         view.addGestureRecognizer(pinch)
         view.text = text
-        view.typingAttributes = [
-            .font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
-            .foregroundColor: theme.base.ui
-        ]
+        view.typingAttributes = typingAttributes()
         context.coordinator.highlight(view)
         return view
     }
@@ -109,15 +195,23 @@ struct CodeEditor: UIViewRepresentable {
             view.scrollRangeToVisible(view.selectedRange)
         }
         view.backgroundColor = theme.bg.ui
-        view.tintColor = theme.accent.ui
-        view.typingAttributes = [
-            .font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
-            .foregroundColor: theme.base.ui
-        ]
+        view.tintColor = cursorColor()
+        view.textContainerInset = UIEdgeInsets(top: 6, left: 36, bottom: 28, right: 4)
+        view.textContainer.lineFragmentPadding = 2
+        view.typingAttributes = typingAttributes()
         // Highlight last: setting font/textColor after it would wipe
         // every token color back to monochrome base.
         context.coordinator.highlight(view)
         context.coordinator.textView = view
+        let layoutKey = "\(fontSize)|\(lineHeightScale)|\(landscape)|\(hideKeyboard)"
+        if layoutKey != context.coordinator.lastLayoutKey {
+            context.coordinator.lastLayoutKey = layoutKey
+            DispatchQueue.main.async { [weak view] in
+                guard let view else { return }
+                view.layoutIfNeeded()
+                view.scrollRangeToVisible(view.selectedRange)
+            }
+        }
         wireShortcuts(view, context: context)
         context.coordinator.installKeyboard(in: view)
         view.textContainer.lineBreakMode = lineWrap ? .byWordWrapping : .byClipping
@@ -137,12 +231,17 @@ struct CodeEditor: UIViewRepresentable {
         view.onCommentShortcut = { context.coordinator.execute(.toggleComment, in: view) }
         view.onDuplicateShortcut = { context.coordinator.execute(.duplicateLine, in: view) }
         view.onDeleteLineShortcut = { context.coordinator.execute(.deleteLine, in: view) }
+        view.onToggleKeyboardShortcut = { onToggleKeyboard() }
+        view.onEscapeShortcut = { onEscape() }
+        view.onEditorCommand = { context.coordinator.execute($0, in: view) }
+        view.onFontShortcut = { delta in onFontSize(delta) }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: CodeEditor
         weak var textView: UITextView?
         private var keyboardSignature = ""
+        private var lastLayoutKey = ""
         private var highlightWork: DispatchWorkItem?
         private var lastHighlightKey = ""
         private static var regexCache: [String: NSRegularExpression] = [:]
@@ -192,15 +291,23 @@ struct CodeEditor: UIViewRepresentable {
         @objc func pinched(_ recognizer: UIPinchGestureRecognizer) {
             guard recognizer.state == .ended || recognizer.state == .changed else { return }
             if recognizer.scale > 1.18 {
-                parent.onFontSize(min(22, parent.fontSize + 1))
+                parent.onFontSize(0.5)
                 recognizer.scale = 1
             } else if recognizer.scale < 0.85 {
-                parent.onFontSize(max(10, parent.fontSize - 1))
+                parent.onFontSize(-0.5)
                 recognizer.scale = 1
             }
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if text == "\t" {
+                if range.length > 0 {
+                    execute(.indentLine, in: textView)
+                } else {
+                    keyboardInsert("    ")
+                }
+                return false
+            }
             let pairs: [String: String] = ["{": "}", "(": ")", "[": "]", "\"": "\""]
             let nsText = textView.text as NSString
             // Overtype auto-inserted closing bracket instead of duplicating it
@@ -346,29 +453,47 @@ struct CodeEditor: UIViewRepresentable {
                 }
             case .indentLine, .outdentLine:
                 let ns = view.text as NSString
-                let cursor = min(view.selectedRange.location, ns.length)
-                let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
-                let line = ns.substring(with: lineRange)
-                let newLine: String
-                var cursorShift = 0
-                if command == .indentLine {
-                    newLine = "    " + line
-                    cursorShift = 4
-                } else if line.hasPrefix("    ") {
-                    newLine = String(line.dropFirst(4))
-                    cursorShift = -4
-                } else if line.hasPrefix("\t") {
-                    newLine = String(line.dropFirst())
-                    cursorShift = -1
-                } else {
-                    newLine = line
+                let selection = view.selectedRange
+                let startLine = ns.lineRange(for: NSRange(location: min(selection.location, ns.length), length: 0))
+                let endLocation = min(selection.location + max(0, selection.length - 1), ns.length)
+                let endLine = ns.lineRange(for: NSRange(location: endLocation, length: 0))
+                let blockRange = NSRange(location: startLine.location, length: endLine.location + endLine.length - startLine.location)
+                let block = ns.substring(with: blockRange)
+                let hasTrailingNewline = block.hasSuffix("\n")
+                var lines = block.components(separatedBy: "\n")
+                if hasTrailingNewline { lines.removeLast() }
+                var firstShift = 0
+                var totalShift = 0
+                let newLines = lines.enumerated().map { index, line -> String in
+                    if command == .indentLine {
+                        if index == 0 { firstShift = 4 }
+                        totalShift += 4
+                        return "    " + line
+                    }
+                    if line.hasPrefix("    ") {
+                        if index == 0 { firstShift = -4 }
+                        totalShift -= 4
+                        return String(line.dropFirst(4))
+                    }
+                    if line.hasPrefix("\t") {
+                        if index == 0 { firstShift = -1 }
+                        totalShift -= 1
+                        return String(line.dropFirst())
+                    }
+                    return line
                 }
-                if newLine != line {
-                    view.text = ns.replacingCharacters(in: lineRange, with: newLine)
+                let newBlock = newLines.joined(separator: "\n") + (hasTrailingNewline ? "\n" : "")
+                if newBlock != block {
+                    view.text = ns.replacingCharacters(in: blockRange, with: newBlock)
                     parent.text = view.text
-                    view.selectedRange = NSRange(location: max(lineRange.location, min(cursor + cursorShift, (view.text as NSString).length)), length: 0)
+                    let newLocation = max(blockRange.location, selection.location + firstShift)
+                    let newLength = max(0, selection.length + totalShift - firstShift)
+                    view.selectedRange = NSRange(location: min(newLocation, (view.text as NSString).length),
+                                                 length: min(newLength, max(0, (view.text as NSString).length - newLocation)))
                     highlight(view)
                     parent.onTextChanged()
+                } else if selection.length == 0 && command == .indentLine {
+                    view.insertText("    ")
                 }
             case .selectLine:
                 let ns = view.text as NSString
@@ -376,6 +501,55 @@ struct CodeEditor: UIViewRepresentable {
                 let length = lineRange.length > 0 && ns.substring(with: lineRange).hasSuffix("\n") ? lineRange.length - 1 : lineRange.length
                 view.selectedRange = NSRange(location: lineRange.location, length: max(0, length))
                 view.becomeFirstResponder()
+            case .lineStart, .lineEnd:
+                let ns = view.text as NSString
+                let cursor = min(view.selectedRange.location, ns.length)
+                let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
+                var location = lineRange.location
+                if command == .lineEnd {
+                    location = lineRange.location + lineRange.length
+                    if location > lineRange.location, ns.substring(with: NSRange(location: location - 1, length: 1)) == "\n" {
+                        location -= 1
+                    }
+                }
+                view.selectedRange = NSRange(location: location, length: 0)
+                view.scrollRangeToVisible(view.selectedRange)
+            case .docStart:
+                view.selectedRange = NSRange(location: 0, length: 0)
+                view.scrollRangeToVisible(view.selectedRange)
+            case .docEnd:
+                let length = (view.text as NSString).length
+                view.selectedRange = NSRange(location: length, length: 0)
+                view.scrollRangeToVisible(view.selectedRange)
+            case .pageUp, .pageDown:
+                let linesPerPage = max(5, Int(view.bounds.height / max(10, CGFloat(parent.fontSize * parent.lineHeightScale))) - 2)
+                for _ in 0..<linesPerPage {
+                    moveLine(view, direction: command == .pageUp ? -1 : 1)
+                }
+                view.scrollRangeToVisible(view.selectedRange)
+            case .wordLeft, .wordRight:
+                let ns = view.text as NSString
+                var location = min(view.selectedRange.location, ns.length)
+                func isWord(_ index: Int) -> Bool {
+                    guard index >= 0, index < ns.length else { return false }
+                    let ch = ns.substring(with: NSRange(location: index, length: 1))
+                    return ch.range(of: "^[A-Za-z0-9_]$", options: .regularExpression) != nil
+                }
+                if command == .wordLeft {
+                    while location > 0, !isWord(location - 1) { location -= 1 }
+                    while location > 0, isWord(location - 1) { location -= 1 }
+                } else {
+                    while location < ns.length, !isWord(location) { location += 1 }
+                    while location < ns.length, isWord(location) { location += 1 }
+                }
+                view.selectedRange = NSRange(location: location, length: 0)
+                view.scrollRangeToVisible(view.selectedRange)
+            case .deleteForward:
+                let ns = view.text as NSString
+                if view.selectedRange.length == 0, view.selectedRange.location < ns.length {
+                    view.selectedRange = NSRange(location: view.selectedRange.location, length: 1)
+                }
+                view.deleteBackward()
             case .find(let query):
                 guard !query.isEmpty else { break }
                 let ns = view.text as NSString
@@ -414,10 +588,13 @@ struct CodeEditor: UIViewRepresentable {
         }
 
         func installKeyboard(in view: UITextView) {
-            let signature = "\(parent.customKeyboard)|\(parent.theme.name)|\(parent.keyboardScale)|\(parent.keyRadius)|\(parent.intensity)|\(parent.animations)|\(parent.landscape)"
+            let signature = "\(parent.customKeyboard)|\(parent.hideKeyboard)|\(parent.theme.name)|\(parent.keyboardScale)|\(parent.keyRadius)|\(parent.intensity)|\(parent.animations)|\(parent.landscape)"
             guard signature != keyboardSignature else { return }
             keyboardSignature = signature
-            if parent.customKeyboard {
+            if parent.hideKeyboard {
+                view.inputView = HiddenInputView()
+                view.inputAccessoryView = nil
+            } else if parent.customKeyboard {
                 view.inputView = SharpKeyboardView(
                     theme: parent.theme,
                     scale: parent.keyboardScale,
@@ -439,6 +616,10 @@ struct CodeEditor: UIViewRepresentable {
             }
             if view.isFirstResponder {
                 view.reloadInputViews()
+                DispatchQueue.main.async { [weak view] in
+                    guard let view else { return }
+                    view.scrollRangeToVisible(view.selectedRange)
+                }
             }
         }
 
@@ -550,7 +731,7 @@ struct CodeEditor: UIViewRepresentable {
         }
 
         func makeAccessory() -> UIView {
-            let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 44))
+            let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 36))
             scroll.backgroundColor = UIColor.secondarySystemBackground
             scroll.showsHorizontalScrollIndicator = false
             let stack = UIStackView()
@@ -562,8 +743,8 @@ struct CodeEditor: UIViewRepresentable {
             NSLayoutConstraint.activate([
                 stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8),
                 stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8),
-                stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 6),
-                stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -6),
+                stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 4),
+                stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -4),
             ])
             let keys = ["⌨︎↓", ";", ".", ",", "{ }", "( )", "[ ]", "< >", "=", "=>", "==", "!=", "&&", "||", "!", "+", "-", "*", "/", ":", "_", "\"", "'", "Tab", "←", "→", "↑", "↓", "↩"]
             for key in keys {
@@ -574,7 +755,7 @@ struct CodeEditor: UIViewRepresentable {
                 button.layer.cornerRadius = 8
                 button.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9)
                 button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
-                button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+                button.heightAnchor.constraint(equalToConstant: 28).isActive = true
                 button.accessibilityIdentifier = key
                 button.addTarget(self, action: #selector(accessoryTapped(_:)), for: .touchUpInside)
                 stack.addArrangedSubview(button)
@@ -612,14 +793,15 @@ struct CodeEditor: UIViewRepresentable {
                 string: view.text,
                 attributes: [
                     .font: UIFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .regular),
-                    .foregroundColor: base
+                    .foregroundColor: base,
+                    .paragraphStyle: parent.paragraphStyle()
                 ]
             )
             let ns = view.text as NSString
             let cursorForKey = min(selected.location, ns.length)
             let lineForKey = ns.length == 0 ? 0 : ns.lineRange(for: NSRange(location: cursorForKey, length: 0)).location
             let bracketContext = cursorForKey > 0 && "()[]{}".contains(ns.substring(with: NSRange(location: cursorForKey - 1, length: 1))) ? cursorForKey : -1
-            let highlightKey = "\(view.text.hashValue)|\(parent.fontSize)|\(parent.theme.name)|\(parent.intensity)|\(lineForKey)|\(bracketContext)|\(parent.errorRanges)"
+            let highlightKey = "\(view.text.hashValue)|\(parent.fontSize)|\(parent.lineHeightScale)|\(parent.theme.name)|\(parent.intensity)|\(lineForKey)|\(bracketContext)|\(parent.errorRanges)"
             if highlightKey == lastHighlightKey { return }
             lastHighlightKey = highlightKey
             if ns.length > 200_000 {
@@ -769,14 +951,14 @@ final class SharpKeyboardView: UIInputView {
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     static func contentHeight(scale: Double, landscape: Bool) -> CGFloat {
-        let base: CGFloat = landscape ? 168 : 236
+        let base: CGFloat = landscape ? 160 : 224
         let scaled = (base * CGFloat(scale / 0.92)).rounded()
-        return landscape ? min(200, max(152, scaled)) : min(300, max(196, scaled))
+        return landscape ? min(184, max(128, scaled)) : min(272, max(168, scaled))
     }
     private var contentHeight: CGFloat { Self.contentHeight(scale: scale, landscape: landscape) }
     private var targetHeight: CGFloat { contentHeight + safeAreaInsets.bottom }
-    private var stripHeight: CGFloat { landscape ? 26 : 30 }
-    private var rowHeight: CGFloat { (contentHeight - 32 - stripHeight) / 4 }
+    private var stripHeight: CGFloat { landscape ? 22 : 26 }
+    private var rowHeight: CGFloat { (contentHeight - 26 - stripHeight) / 4 }
 
     init(theme: IDETheme, scale: Double, radius: Double, intensity: Double, animations: Bool, landscape: Bool,
          onInsert: @escaping (String) -> Void, onDelete: @escaping () -> Void, onDeleteWord: @escaping () -> Void,
@@ -805,15 +987,15 @@ final class SharpKeyboardView: UIInputView {
         layer.shadowRadius = 10
         layer.shadowOffset = CGSize(width: 0, height: -3)
         stack.axis = .vertical
-        stack.spacing = 5
+        stack.spacing = 4
         stack.distribution = .fill
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            stack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -6)
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            stack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -5)
         ])
         rebuild()
         haptic.prepare()
@@ -895,7 +1077,7 @@ final class SharpKeyboardView: UIInputView {
         let button = UIButton(type: .custom)
         button.setTitle(title, for: .normal)
         button.setTitleColor(titleColor(kind), for: .normal)
-        button.titleLabel?.font = UIFont.monospacedSystemFont(ofSize: landscape ? 14 : 16, weight: kind == .letter ? .medium : .semibold)
+        button.titleLabel?.font = UIFont.monospacedSystemFont(ofSize: landscape ? 13 : 15, weight: kind == .letter ? .medium : .semibold)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.6
         button.backgroundColor = color(kind)
@@ -936,7 +1118,7 @@ final class SharpKeyboardView: UIInputView {
     private func row(_ keys: [UIButton], height: CGFloat) -> UIStackView {
         let row = UIStackView(arrangedSubviews: keys)
         row.axis = .horizontal
-        row.spacing = 5
+        row.spacing = 4
         row.distribution = .fill
         row.heightAnchor.constraint(equalToConstant: height).isActive = true
         if let first = keys.first {
@@ -1053,13 +1235,6 @@ final class SharpKeyboardView: UIInputView {
         modeLong.minimumPressDuration = 0.42
         modeKey.addGestureRecognizer(modeLong)
         let tabKey = makeKey("Tab", kind: .action, weight: 1.1) { [weak self] in self?.onInsert("    ") }
-        let semicolonKey = makeKey(";", kind: .accent, weight: 1.05) { [weak self] in self?.onInsert(";") }
-        semicolonKey.accessibilityLabel = "Точка с запятой"
-        semicolonKey.accessibilityHint = "Свайп вверх: точка с запятой и новая строка"
-        semicolonKey.accessibilityIdentifier = ";"
-        let semicolonSwipe = UISwipeGestureRecognizer(target: self, action: #selector(symbolSwipedUp(_:)))
-        semicolonSwipe.direction = .up
-        semicolonKey.addGestureRecognizer(semicolonSwipe)
         let spaceKey = makeKey("пробел · свайп = курсор", kind: .letter, weight: landscape ? 4.2 : 2.6) { [weak self] in self?.onInsert(" ") }
         spaceKey.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .medium)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(spacePanned(_:)))
@@ -1071,7 +1246,7 @@ final class SharpKeyboardView: UIInputView {
         let hide = makeKey("⌨︎↓", kind: .action, weight: 0.95) { [weak self] in self?.onHide() }
         let run = makeKey("▶ Пуск", kind: .accent, weight: 1.35) { [weak self] in self?.onRun() }
         let enter = makeKey("⏎", kind: .accent, weight: 1.15) { [weak self] in self?.onInsert("\n") }
-        return row([modeKey, tabKey, semicolonKey, spaceKey, left, right, up, down, hide, run, enter], height: rowHeight)
+        return row(landscape ? [modeKey, tabKey, spaceKey, left, right, up, down, hide, enter] : [modeKey, tabKey, spaceKey, left, right, up, down, hide, run, enter], height: rowHeight)
     }
 
     private var spaceAccumulator: CGFloat = 0

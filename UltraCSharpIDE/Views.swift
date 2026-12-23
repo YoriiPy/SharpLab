@@ -119,9 +119,19 @@ struct SettingsView: View {
                     Toggle("Автосохранение", isOn: $store.settings.autoSave)
                     Toggle("Подсказки", isOn: $store.settings.completionEnabled)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Размер шрифта")
-                        Slider(value: $store.settings.fontSize, in: 11...24, step: 1)
-                        Text("\(Int(store.settings.fontSize))").monospacedDigit()
+                        Text("Размер шрифта кода")
+                        Slider(value: $store.settings.fontSize, in: 10...20, step: 0.5)
+                        Text(String(format: "%.1f", store.settings.fontSize)).monospacedDigit()
+                        Text("По умолчанию 12.5, в ландшафте не больше 12 — так помещается заметно больше строк и символов.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Высота строки")
+                        Slider(value: Binding(
+                            get: { store.settings.editorLineHeight },
+                            set: { store.settings.lineHeightScale = $0 }
+                        ), in: 1.02...1.35, step: 0.01)
+                        Text("\(Int(store.settings.editorLineHeight * 100))%").monospacedDigit()
                     }
                 }
                 Section("Тема IDE") {
@@ -198,6 +208,12 @@ struct SettingsView: View {
                     .font(.caption.weight(.semibold))
                 }
                 Section("Клавиатура и красота") {
+                    Toggle("Скрыть клавиатуру", isOn: Binding(
+                        get: { store.settings.keyboardHidden },
+                        set: { store.settings.hideKeyboard = $0 }
+                    ))
+                    Text("Для физической клавиатуры: экранная клавиатура полностью скрыта, код занимает весь экран, печатать можно подключённой клавой. Вернуть — кнопкой с клавиатурой в редакторе или Cmd+K.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Toggle("Кастомная клавиатура C#", isOn: Binding(
                         get: { store.settings.useCustomKeyboard },
                         set: { store.settings.customKeyboard = $0 }
@@ -205,15 +221,15 @@ struct SettingsView: View {
                     Picker("Размер клавиатуры", selection: Binding(
                         get: {
                             let scale = store.settings.keyboardHeightScale
-                            if scale < 0.85 { return 0 }
-                            if scale > 1.02 { return 2 }
+                            if scale < 0.76 { return 0 }
+                            if scale > 0.90 { return 2 }
                             return 1
                         },
-                        set: { store.settings.keyboardScale = [0.78, 0.92, 1.12][$0] }
+                        set: { store.settings.keyboardScale = [0.70, 0.82, 0.98][$0] }
                     )) {
-                        Text("196 / 120").tag(0)
-                        Text("236 / 150").tag(1)
-                        Text("276 / 174").tag(2)
+                        Text("170 / 128").tag(0)
+                        Text("200 / 143").tag(1)
+                        Text("239 / 170").tag(2)
                     }
                     .pickerStyle(.segmented)
                     VStack(alignment: .leading, spacing: 4) {
@@ -221,7 +237,7 @@ struct SettingsView: View {
                         Slider(value: Binding(
                             get: { store.settings.keyboardHeightScale },
                             set: { store.settings.keyboardScale = $0 }
-                        ), in: 0.7...1.35, step: 0.01)
+                        ), in: 0.62...1.2, step: 0.01)
                         Text("\(Int(store.settings.keyboardHeightScale * 100))%").monospacedDigit()
                     }
                     VStack(alignment: .leading, spacing: 4) {
@@ -263,7 +279,7 @@ struct SettingsView: View {
                         onDelete: { if !keyboardPreviewText.isEmpty { keyboardPreviewText.removeLast() } }
                     )
                     .frame(maxWidth: .infinity)
-                    .frame(height: store.settings.keyboardHeightScale < 0.85 ? 196 : (store.settings.keyboardHeightScale > 1.02 ? 276 : 236))
+                    .frame(height: SharpKeyboardView.contentHeight(scale: store.settings.keyboardHeightScale, landscape: false))
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
@@ -452,7 +468,6 @@ struct WorkspaceView: View {
                     if !focusMode && showMethodsStrip { methodsStrip }
                 } else {
                     tabBar
-                    breadcrumbBar
                     tutorHintBar
                 }
                 if landscape && splitConsole {
@@ -487,7 +502,7 @@ struct WorkspaceView: View {
                 Menu {
                     Button { command = .undo } label: { Label("Отменить", systemImage: "arrow.uturn.backward") }
                     Button { command = .redo } label: { Label("Повторить", systemImage: "arrow.uturn.forward") }
-                    Button { command = .hideKeyboard } label: { Label("Скрыть клавиатуру", systemImage: "keyboard.chevron.compact.down") }
+                    Button { store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus } label: { Label(store.settings.keyboardHidden ? "Показать клавиатуру" : "Скрыть клавиатуру", systemImage: "keyboard") }
                     Button { command = .duplicateLine } label: { Label("Дублировать строку", systemImage: "plus.square.on.square") }
                     Button { command = .deleteLine } label: { Label("Удалить строку", systemImage: "trash") }
                     Button { command = .toggleComment } label: { Label("Комментарий строки", systemImage: "text.bubble") }
@@ -583,7 +598,7 @@ struct WorkspaceView: View {
                 Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).font(.caption)
                 Text(TutorAI.explain(diagnostic: firstError))
                     .font(.caption2)
-                    .lineLimit(3)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 2)
                 Button { showTutor = true } label: {
@@ -597,7 +612,7 @@ struct WorkspaceView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .frame(minHeight: 28)
+            .frame(minHeight: 24)
             .background(Color.orange.opacity(0.14))
         }
     }
@@ -616,22 +631,35 @@ struct WorkspaceView: View {
                 text: $text,
                 cursor: $cursor,
                 command: $command,
-                fontSize: landscape ? min(store.settings.fontSize, 14) : store.settings.fontSize,
+                fontSize: landscape ? min(store.settings.fontSize, 12) : store.settings.fontSize,
                 dark: store.settings.theme.dark,
                 lineWrap: store.settings.lineWrap,
                 errorRanges: editorErrorRanges,
                 theme: store.settings.theme,
                 customKeyboard: store.settings.useCustomKeyboard,
+                hideKeyboard: store.settings.keyboardHidden,
+                lineHeightScale: store.settings.editorLineHeight,
                 keyboardScale: store.settings.keyboardHeightScale,
                 keyRadius: store.settings.keyCornerRadius,
                 intensity: store.settings.intensity,
                 animations: store.settings.animations,
                 onRun: { runFromKeyboard() },
                 onConsole: { consoleTab = 0; showConsole = true },
-                onSave: { saveCurrent(); status = "Сохранено" },
+                onSave: { saveCurrent(force: true); status = "Сохранено" },
                 onFind: { showSearch = true },
                 landscape: landscape,
-                onFontSize: { store.settings.fontSize = $0 },
+                onFontSize: { delta in
+                    if delta == 0 { store.settings.fontSize = 12.5 }
+                    else { store.settings.fontSize = min(20, max(10, store.settings.fontSize + delta)) }
+                },
+                onToggleKeyboard: { store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus },
+                onEscape: {
+                    if !completions.isEmpty || signatureHelp != nil {
+                        completionsDismissed = true
+                    } else {
+                        store.settings.hideKeyboard = true
+                    }
+                },
                 onTextChanged: scheduleAnalysis,
                 onCursorChanged: updateLocalIntelliSense,
                 onQuickInfo: { offset in
@@ -643,8 +671,29 @@ struct WorkspaceView: View {
                     if abs(editorScrollY - offsetY) > 0.5 { editorScrollY = offsetY }
                 }
             )
-            lineNumbers
+            lineNumbers(landscape: landscape)
             errorStrip
+            if store.settings.keyboardHidden {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Button {
+                            store.settings.hideKeyboard = false
+                            command = .focus
+                        } label: {
+                            Image(systemName: "keyboard")
+                                .font(.caption.weight(.bold))
+                                .padding(8)
+                                .background(store.settings.theme.panel.color.opacity(0.92), in: Circle())
+                                .overlay(Circle().stroke(store.settings.theme.accent.color.opacity(0.5)))
+                        }
+                        .accessibilityLabel("Показать клавиатуру")
+                    }
+                }
+                .padding(.trailing, 10)
+                .padding(.bottom, 8)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         intelliSenseDock(landscape: landscape)
@@ -666,7 +715,7 @@ struct WorkspaceView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 9)
-                    .frame(height: 32)
+                    .frame(height: 28)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(store.settings.theme.accent.color.opacity(0.45)))
@@ -676,7 +725,7 @@ struct WorkspaceView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(store.settings.theme.panel.color.opacity(0.6))
         }
@@ -714,12 +763,44 @@ struct WorkspaceView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
         }
         .background(store.settings.theme.panel.color)
     }
 
     private func completionPopup(landscape: Bool) -> some View {
+        if landscape {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(completions.prefix(12).enumerated()), id: \.element.id) { index, item in
+                        Button { applyCompletion(item) } label: {
+                            HStack(spacing: 5) {
+                                Text(completionBadge(item.kind))
+                                    .font(.caption2.weight(.black).monospaced())
+                                    .foregroundStyle(.white)
+                                    .frame(width: 18, height: 18)
+                                    .background(completionColor(item.kind), in: RoundedRectangle(cornerRadius: 5))
+                                Text(item.displayText).font(.caption.weight(.semibold).monospaced()).lineLimit(1)
+                            }
+                            .padding(.horizontal, 7)
+                            .frame(height: 28)
+                            .background(index == 0 ? Color.green.opacity(0.16) : Color.secondary.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button { completionsDismissed = true } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Скрыть подсказки")
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            }
+            .frame(height: 36)
+            .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.25)))
+        } else {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "text.cursor").foregroundStyle(.green)
@@ -757,7 +838,7 @@ struct WorkspaceView: View {
                                 }
                             }
                             .padding(.horizontal, 9)
-                            .frame(height: 36)
+                            .frame(height: 32)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(index == 0 ? Color.green.opacity(0.16) : Color.clear)
                         }
@@ -766,12 +847,13 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: landscape ? 72 : 108)
+            .frame(maxHeight: landscape ? 56 : 84)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.25)))
         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        }
     }
 
     private func completionBadge(_ kind: String?) -> String {
@@ -804,15 +886,16 @@ struct WorkspaceView: View {
         }
     }
 
-    private var lineNumbers: some View {
+    private func lineNumbers(landscape: Bool) -> some View {
         let count = min(2000, max(1, cachedLineCount))
+        let size = landscape ? min(store.settings.fontSize, 12) : store.settings.fontSize
         return Text((1...count).map(String.init).joined(separator: "\n"))
-            .font(.system(size: store.settings.fontSize, design: .monospaced))
-            .lineSpacing(store.settings.fontSize * 0.21)
+            .font(.system(size: size, design: .monospaced))
+            .lineSpacing(size * (store.settings.editorLineHeight - 1.21))
             .foregroundStyle(.secondary.opacity(0.55))
             .multilineTextAlignment(.trailing)
-            .frame(width: 34, alignment: .trailing)
-            .offset(y: 12 - editorScrollY)
+            .frame(width: 28, alignment: .trailing)
+            .offset(y: 6 - editorScrollY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -884,6 +967,16 @@ struct WorkspaceView: View {
             .controlSize(.small)
             .accessibilityLabel("Структура файла")
 
+            Button {
+                store.settings.hideKeyboard = !store.settings.keyboardHidden
+                command = .focus
+            } label: {
+                Image(systemName: store.settings.keyboardHidden ? "keyboard.fill" : "keyboard")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityLabel(store.settings.keyboardHidden ? "Показать клавиатуру" : "Скрыть клавиатуру")
+
             Spacer(minLength: 2)
             Text("Ln \(currentLine):\(currentColumn)")
                 .font(.caption.monospacedDigit().weight(.semibold))
@@ -893,7 +986,7 @@ struct WorkspaceView: View {
                 .layoutPriority(2)
         }
         .padding(.horizontal, 6)
-        .frame(height: 38)
+        .frame(height: 34)
         .background(store.settings.theme.panel.color)
     }
 
@@ -1035,10 +1128,6 @@ struct WorkspaceView: View {
             Image(systemName: "doc.text.fill").foregroundStyle(store.settings.theme.accent.color)
             Text(current?.name ?? project.name)
                 .font(.caption.weight(.bold)).lineLimit(1)
-            ForEach(Array(breadcrumbChain.enumerated()), id: \.offset) { _, symbol in
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                Text(symbol).font(.caption).foregroundStyle(store.settings.theme.accent.color).lineLimit(1)
-            }
             if let firstError = diagnostics.first(where: { $0.severity == "Error" }) {
                 Button { showTutor = true } label: {
                     Label("стр. \(firstError.line)", systemImage: "lightbulb.fill")
@@ -1064,8 +1153,11 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Режим фокуса")
             Button { showFiles = true } label: { Image(systemName: "folder") }
                 .accessibilityLabel("Файлы")
-            Button { showTutor = true } label: { Image(systemName: "brain.head.profile") }
-                .accessibilityLabel("Учебный ИИ")
+            Button {
+                store.settings.hideKeyboard = !store.settings.keyboardHidden
+                command = .focus
+            } label: { Image(systemName: store.settings.keyboardHidden ? "keyboard.fill" : "keyboard") }
+                .accessibilityLabel(store.settings.keyboardHidden ? "Показать клавиатуру" : "Скрыть клавиатуру")
             Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
                 .accessibilityLabel("Отменить")
             Button { runFromKeyboard() } label: {
@@ -1078,7 +1170,7 @@ struct WorkspaceView: View {
             .accessibilityLabel(running ? "Остановить программу" : "Запустить программу")
         }
         .padding(.horizontal, 10)
-        .frame(height: 34)
+        .frame(height: 30)
         .background(store.settings.theme.panel.color)
         .foregroundStyle(store.settings.theme.base.color)
     }
@@ -1106,7 +1198,7 @@ struct WorkspaceView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
         }
-        .frame(height: 30)
+        .frame(height: 26)
         .background(store.settings.theme.panel.color.opacity(0.75))
     }
 

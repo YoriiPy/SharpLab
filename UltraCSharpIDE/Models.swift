@@ -17,7 +17,7 @@ struct ProjectFile: Identifiable, Hashable {
 
 struct IDESettings: Codable {
     var darkTheme = true
-    var fontSize = 15.0
+    var fontSize = 12.5
     var lineWrap = false
     var backendURL = "http://31.77.16.64:5187"
     var backendToken = ""
@@ -32,10 +32,15 @@ struct IDESettings: Codable {
     var animationsEnabled: Bool? = nil
     var focusModeDefault: Bool? = nil
     var customThemeJSON: String? = nil
+    var hideKeyboard: Bool? = nil
+    var lineHeightScale: Double? = nil
+    var comfortVersion: Int? = nil
 
     var theme: IDETheme { customThemeJSON.flatMap(IDETheme.fromJSON) ?? IDETheme.named(themeName) }
     var useCustomKeyboard: Bool { customKeyboard ?? true }
-    var keyboardHeightScale: Double { min(1.35, max(0.7, keyboardScale ?? 0.92)) }
+    var keyboardHidden: Bool { hideKeyboard ?? false }
+    var editorLineHeight: Double { min(1.35, max(1.02, lineHeightScale ?? 1.14)) }
+    var keyboardHeightScale: Double { min(1.2, max(0.62, keyboardScale ?? 0.82)) }
     var keyCornerRadius: Double { min(16, max(2, keyRadius ?? 9)) }
     var intensity: Double { min(1.4, max(0.4, colorIntensity ?? 1.0)) }
     var animations: Bool { animationsEnabled ?? true }

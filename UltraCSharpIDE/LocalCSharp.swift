@@ -729,6 +729,31 @@ enum LocalCSharp {
             }
         }
         for file in files {
+            // LOCAL014: obvious literal type mismatch in a declaration.
+            if let typeRegex = try? NSRegularExpression(pattern: #"\b(int|long|double|float|bool|string|char)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*("[^"]*"|'[^']*'|true|false|-?\d+(?:\.\d+)?)\s*;"#) {
+                for match in typeRegex.matches(in: file.text, range: NSRange(file.text.startIndex..., in: file.text)) {
+                    guard let typeRange = Range(match.range(at: 1), in: file.text),
+                          let nameRange = Range(match.range(at: 2), in: file.text),
+                          let valueRange = Range(match.range(at: 3), in: file.text) else { continue }
+                    let declared = String(file.text[typeRange])
+                    let literal = String(file.text[valueRange])
+                    let literalType: String
+                    if literal.hasPrefix("\"") { literalType = "string" }
+                    else if literal.hasPrefix("'") { literalType = "char" }
+                    else if literal == "true" || literal == "false" { literalType = "bool" }
+                    else if literal.contains(".") { literalType = "double" }
+                    else { literalType = "int" }
+                    let compatible = declared == literalType
+                        || (declared == "double" || declared == "float") && literalType == "int"
+                        || declared == "long" && literalType == "int"
+                    if !compatible {
+                        let line = file.text[..<typeRange.lowerBound].components(separatedBy: "\n").count
+                        result.append(DiagnosticItem(path: file.path, line: line, column: 1, severity: "Error", message: "Тип не совпадает: \(declared) \(file.text[nameRange]) нельзя присвоить \(literalType). Проверь тип слева или значение справа.", code: "LOCAL014"))
+                    }
+                }
+            }
+        }
+        for file in files {
             let stripped = stripStringsAndComments(file.text)
             for pair in [("(", ")"), ("{", "}"), ("[", "]")] {
                 let open = stripped.filter { String($0) == pair.0 }.count
@@ -1107,6 +1132,7 @@ enum LocalCSharp {
             ("Struct копия по значению", "using System; struct Point{public int X; public Point(int x){X=x;}} class P{static void Move(Point p){p.X=99;} static void Main(){var a=new Point(1); var b=a; b.X=2; Move(a); Console.WriteLine(a.X); Console.WriteLine(b.X); Point c; c.X=3; Console.WriteLine(c.X);}}", "1\n2\n3"),
             ("Interface и is/as", "using System; interface IInteractable{void Interact();} class Door:IInteractable{public void Interact(){Console.WriteLine(\"дверь\");}} class P{static void Main(){object x=new Door(); Console.WriteLine(x is IInteractable); if(x is Door door) door.Interact(); var y=x as Door; Console.WriteLine(y != null); Console.WriteLine(x is not null);}}", "True\nдверь\nTrue\nTrue"),
             ("Base метод и конструктор", "using System; class Entity{public int Hp; public Entity(int hp){Hp=hp;} public virtual string Name(){return \"entity\";}} class Player:Entity{public Player():base(100){} public override string Name(){return base.Name()+\":player\";}} class P{static void Main(){var p=new Player(); Console.WriteLine(p.Hp); Console.WriteLine(p.Name());}}", "100\nentity:player"),
+            ("Ranges и index from end", "using System; class P{static void Main(){int[] a={1,2,3,4,5}; Console.WriteLine(a[^1]); a[^1]=50; Console.WriteLine(a[4]); Console.WriteLine(string.Join(\",\", a[1..4])); Console.WriteLine(string.Join(\",\", a[..2])); Console.WriteLine(string.Join(\",\", a[3..])); string text=\"SharpLab\"; Console.WriteLine(text[^1]); Console.WriteLine(text[0..5]);}}", "5\n50\n2,3,4\n1,2\n4,50\nb\nSharp"),
             ("Видео: namespace и Write", "using System;\nnamespace Learn\n{\n    class Program\n    {\n        static void Main()\n        {\n            Console.Write(\"Привет!\");\n        }\n    }\n}", "Привет!")
         ]
         var results = cases.map { name, code, expected in
@@ -1154,6 +1180,8 @@ enum LocalCSharp {
         results.append(("Interface LOCAL013", missingInterface.contains { $0.code == "LOCAL013" }, missingInterface.map { $0.message }.joined(separator: "; ")))
         let tupleRun = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){(int x, string y) pair=(1,\"a\"); Console.WriteLine(pair.x);}}")], stdin: "")
         results.append(("Tuple честно unsupported", tupleRun.exitCode != 0 && tupleRun.stderr.contains("tuple"), tupleRun.stderr))
+        let typeMismatch = diagnostics(files: [SourcePayload(path: "Program.cs", text: "class P{static void Main(){int hp=\"сто\"; double ok=5;}}")])
+        results.append(("Тип LOCAL014", typeMismatch.filter { $0.code == "LOCAL014" }.count == 1, typeMismatch.map { $0.message }.joined(separator: "; ")))
         let shortCircuit = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){int x=0; Console.WriteLine(x != 0 && 10 / x > 1); Console.WriteLine(x == 0 || 10 / x > 1);}}")], stdin: "")
         results.append(("VM короткое замыкание", shortCircuit.stdout == "False\nTrue\n" && shortCircuit.exitCode == 0, shortCircuit.stdout))
         let unsupported = run(files: [SourcePayload(path: "Program.cs", text: "using System; class P{static void Main(){#if DEBUG\nConsole.WriteLine(1);\n#endif\n}}")], stdin: "")
@@ -1178,7 +1206,7 @@ enum LocalCSharp {
     static func run(files: [SourcePayload], stdin: String, onOutput: ((String) -> Void)? = nil) -> RunResult {
         resetStop()
         let localDiagnostics = diagnostics(files: files)
-        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010", "LOCAL012", "LOCAL013"].contains($0.code ?? "") }
+        let blocking = localDiagnostics.filter { $0.severity == "Error" && ["LOCAL001", "LOCAL003", "LOCAL004", "LOCAL010", "LOCAL012", "LOCAL013", "LOCAL014"].contains($0.code ?? "") }
         if !blocking.isEmpty {
             let message = blocking.map { "\($0.path):\($0.line) — \($0.message)" }.joined(separator: "\n")
             return RunResult(stdout: "", stderr: "Локальная компиляция остановлена, исправь ошибки:\n" + message, exitCode: 1, milliseconds: 0, diagnostics: localDiagnostics)
@@ -2877,11 +2905,12 @@ final class LocalInterpreter {
             let name = String(clean[..<open]).trimmingCharacters(in: .whitespaces)
             let keyExpr = String(clean[clean.index(after: open)..<clean.index(before: clean.endIndex)])
             var keyEnv = env
-            let key = evaluate(keyExpr, env: &keyEnv, thisObject: thisObject)
+            let cleanKeyExpr = keyExpr.trimmingCharacters(in: .whitespaces)
+            let key = evaluate(cleanKeyExpr.hasPrefix("^") ? String(cleanKeyExpr.dropFirst()) : keyExpr, env: &keyEnv, thisObject: thisObject)
             if let stored = env[name] {
                 switch stored {
                 case .array(var values):
-                    let index = safeClampedInt(key.number)
+                    let index = keyExpr.trimmingCharacters(in: .whitespaces).hasPrefix("^") ? values.count - safeClampedInt(key.number) : safeClampedInt(key.number)
                     if values.indices.contains(index) { values[index] = value; env[name] = .array(values); syncCollectionAliases(name, value: .array(values), env: &env) }
                     return
                 case .dictionary(var values):
@@ -3893,20 +3922,66 @@ private struct ExpressionParser {
             } else if let thisObject, let value = thisObject.fields[name] {
                 result = value
             }
-            // Indexer: items[0], map["key"], text[0]
+            // Indexer: items[0], items[^1], items[1..3], map["key"], text[0]
             while match("[") {
-                let key = parseExpression()
-                _ = match("]")
+                var depth = 1
+                var raw = ""
+                var inString = false
+                var escaped = false
+                while position < chars.count && depth > 0 {
+                    let c = chars[position]
+                    if escaped { escaped = false }
+                    else if c == "\\" && inString { escaped = true }
+                    else if c == "\"" { inString.toggle() }
+                    else if !inString && c == "[" { depth += 1 }
+                    else if !inString && c == "]" {
+                        depth -= 1
+                        if depth == 0 { position += 1; break }
+                    }
+                    raw.append(c); position += 1
+                }
+                let trimmedRaw = raw.trimmingCharacters(in: .whitespaces)
+                func boundValue(_ text: String, length: Int, defaultValue: Int) -> Int {
+                    let part = text.trimmingCharacters(in: .whitespaces)
+                    if part.isEmpty { return defaultValue }
+                    if part.hasPrefix("^") {
+                        var sub = ExpressionParser(text: String(part.dropFirst()), interpreter: interpreter, env: env, thisObject: thisObject)
+                        return length - safeClampedInt(sub.parseExpression().number)
+                    }
+                    var sub = ExpressionParser(text: part, interpreter: interpreter, env: env, thisObject: thisObject)
+                    return safeClampedInt(sub.parseExpression().number)
+                }
+                if let rangeParts = trimmedRaw.range(of: "..") {
+                    let left = String(trimmedRaw[..<rangeParts.lowerBound])
+                    let right = String(trimmedRaw[rangeParts.upperBound...])
+                    switch result {
+                    case .array(let values):
+                        let start = max(0, min(values.count, boundValue(left, length: values.count, defaultValue: 0)))
+                        let end = max(start, min(values.count, boundValue(right, length: values.count, defaultValue: values.count)))
+                        result = .array(Array(values[start..<end]))
+                    case .string(let text):
+                        let start = max(0, min(text.count, boundValue(left, length: text.count, defaultValue: 0)))
+                        let end = max(start, min(text.count, boundValue(right, length: text.count, defaultValue: text.count)))
+                        result = .string(String(Array(text)[start..<end]))
+                    default:
+                        result = .null
+                    }
+                    continue
+                }
+                var keyParser = ExpressionParser(text: trimmedRaw.hasPrefix("^") ? String(trimmedRaw.dropFirst()) : trimmedRaw, interpreter: interpreter, env: env, thisObject: thisObject)
+                let key = keyParser.parseExpression()
+                env = keyParser.env
+                let fromEnd = trimmedRaw.hasPrefix("^")
                 switch result {
                 case .array(let values):
-                    let index = safeClampedInt(key.number)
+                    let index = fromEnd ? values.count - safeClampedInt(key.number) : safeClampedInt(key.number)
                     if values.indices.contains(index) { result = values[index] }
                     else { interpreter.throwLocal("IndexOutOfRangeException: индекс \(index) вне диапазона"); result = .null }
                 case .dictionary(let values):
                     if let value = values[key.text] { result = value }
                     else { interpreter.throwLocal("KeyNotFoundException: ключа \(key.text) нет в словаре"); result = .null }
                 case .string(let text):
-                    let index = safeClampedInt(key.number)
+                    let index = fromEnd ? text.count - safeClampedInt(key.number) : safeClampedInt(key.number)
                     if index >= 0 && index < text.count {
                         result = .string(String(text[text.index(text.startIndex, offsetBy: index)]))
                     } else {
