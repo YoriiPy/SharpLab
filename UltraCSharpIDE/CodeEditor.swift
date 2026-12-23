@@ -13,6 +13,7 @@ enum EditorCommand: Equatable {
     case duplicateLine, deleteLine, toggleComment
     case moveLineUp, moveLineDown, indentLine, outdentLine, selectLine
     case lineStart, lineEnd, docStart, docEnd, pageUp, pageDown, wordLeft, wordRight, deleteForward
+    case selectLeft, selectRight, selectUp, selectDown, deleteBackward
 }
 
 final class CodeTextView: UITextView {
@@ -27,9 +28,18 @@ final class CodeTextView: UITextView {
     var onEditorCommand: (EditorCommand) -> Void = { _ in }
     var onEscapeShortcut: () -> Void = {}
     var onLanguageShortcut: () -> Void = {}
+    var onCapsToggle: () -> Void = {}
+    var onEmulatedCombo: (String, Set<String>) -> Void = { _, _ in }
+    var onFunctionKey: (Int) -> Void = { _ in }
+    var stickyModifiers: Set<String> = []
+    var shiftSpaceLanguageEnabled = true
+    var shiftAsCapsEnabled = true
+    private var shiftDownCount = 0
+    private var shiftUsedWithOtherKey = false
+    private var lastShiftSpaceAt = Date.distantPast
 
     override var keyCommands: [UIKeyCommand]? {
-        let commands: [UIKeyCommand] = [
+        var commands: [UIKeyCommand] = [
             UIKeyCommand(title: "Пуск / Стоп", action: #selector(runShortcut), input: "r", modifierFlags: .command),
             UIKeyCommand(title: "Пуск / Стоп", action: #selector(runShortcut), input: "\r", modifierFlags: .command),
             UIKeyCommand(title: "Сохранить", action: #selector(saveShortcut), input: "s", modifierFlags: .command),
@@ -59,6 +69,9 @@ final class CodeTextView: UITextView {
             UIKeyCommand(title: "Сменить язык RU/EN", action: #selector(languageShortcut), input: " ", modifierFlags: .control),
             UIKeyCommand(title: "Закрыть подсказки", action: #selector(escapeShortcut), input: UIKeyCommand.inputEscape, modifierFlags: [])
         ]
+        if shiftSpaceLanguageEnabled {
+            commands.append(UIKeyCommand(title: "Сменить язык RU/EN", action: #selector(shiftSpaceShortcut), input: " ", modifierFlags: .shift))
+        }
         commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
         return commands
     }
@@ -86,6 +99,126 @@ final class CodeTextView: UITextView {
     @objc private func deleteForwardShortcut() { onEditorCommand(.deleteForward) }
     @objc private func escapeShortcut() { onEscapeShortcut() }
     @objc private func languageShortcut() { onLanguageShortcut() }
+    @objc private func shiftSpaceShortcut() {
+        guard shiftSpaceLanguageEnabled else { return }
+        // pressesBegan usually handles Shift+Space first; this is the
+        // backup path, deduplicated so the language never flips twice.
+        if Date().timeIntervalSince(lastShiftSpaceAt) < 0.35 { return }
+        lastShiftSpaceAt = Date()
+        shiftUsedWithOtherKey = true
+        onLanguageShortcut()
+    }
+
+    private func comboIdentifier(for key: UIKey) -> String {
+        switch key.keyCode {
+        case .keyboardSpacebar: return "space"
+        case .keyboardTab: return "tab"
+        case .keyboardEscape: return "esc"
+        case .keyboardDeleteOrBackspace: return "backspace"
+        case .keyboardDeleteForward: return "delete"
+        case .keyboardReturnOrEnter, .keypadEnter: return "enter"
+        case .keyboardLeftArrow: return "arrowLeft"
+        case .keyboardRightArrow: return "arrowRight"
+        case .keyboardUpArrow: return "arrowUp"
+        case .keyboardDownArrow: return "arrowDown"
+        case .keyboardHome: return "home"
+        case .keyboardEnd: return "end"
+        case .keyboardPageUp: return "pageUp"
+        case .keyboardPageDown: return "pageDown"
+        case .keyboardInsert: return "insert"
+        default:
+            let raw = key.charactersIgnoringModifiers.lowercased()
+            let value = raw.isEmpty ? key.characters.lowercased() : raw
+            // Russian system layout: map by physical position so
+            // Cmd/Ctrl combinations still land on the Latin key.
+            let byPosition: [String: String] = ["к": "r", "ы": "s", "а": "f", "л": "k",
+                                                "д": "l", "в": "d", "я": "z", "й": "q",
+                                                "ц": "w", "у": "e", "е": "t", "н": "y",
+                                                "г": "u", "ш": "i", "щ": "o", "з": "p",
+                                                "ф": "a", "п": "g", "р": "h", "о": "j",
+                                                "ж": ";", "э": "'", "ч": "x", "с": "c",
+                                                "м": "v", "и": "b", "т": "n", "ь": "m",
+                                                "б": ",", "ю": "."]
+            return byPosition[value] ?? value
+        }
+    }
+
+    private func functionNumber(for key: UIKey) -> Int? {
+        let codes: [UIKeyboardHIDUsage] = [.keyboardF1, .keyboardF2, .keyboardF3, .keyboardF4,
+                                            .keyboardF5, .keyboardF6, .keyboardF7, .keyboardF8,
+                                            .keyboardF9, .keyboardF10, .keyboardF11, .keyboardF12]
+        guard let index = codes.firstIndex(of: key.keyCode) else { return nil }
+        return index + 1
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        for press in presses {
+            guard let key = press.key else { continue }
+            if key.keyCode == .keyboardLeftShift || key.keyCode == .keyboardRightShift {
+                if shiftDownCount == 0 { shiftUsedWithOtherKey = false }
+                shiftDownCount += 1
+                continue
+            }
+            if shiftDownCount > 0 { shiftUsedWithOtherKey = true }
+            if key.keyCode == .keyboardSpacebar,
+               key.modifierFlags.contains(.shift),
+               shiftSpaceLanguageEnabled {
+                if Date().timeIntervalSince(lastShiftSpaceAt) >= 0.35 {
+                    lastShiftSpaceAt = Date()
+                    onLanguageShortcut()
+                }
+                handled = true
+                continue
+            }
+            if key.keyCode == .keyboardCapsLock {
+                if shiftAsCapsEnabled { onCapsToggle() }
+                handled = true
+                continue
+            }
+            if let number = functionNumber(for: key) {
+                onFunctionKey(number)
+                handled = true
+                continue
+            }
+            if !stickyModifiers.isEmpty {
+                var modifiers = stickyModifiers
+                if key.modifierFlags.contains(.shift) { modifiers.insert("shift") }
+                if key.modifierFlags.contains(.command) { modifiers.insert("cmd") }
+                if key.modifierFlags.contains(.control) { modifiers.insert("ctrl") }
+                if key.modifierFlags.contains(.alternate) { modifiers.insert("alt") }
+                onEmulatedCombo(comboIdentifier(for: key), modifiers)
+                handled = true
+                continue
+            }
+        }
+        if handled { return }
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var shiftReleased = false
+        for press in presses {
+            guard let key = press.key else { continue }
+            if key.keyCode == .keyboardLeftShift || key.keyCode == .keyboardRightShift {
+                shiftDownCount = max(0, shiftDownCount - 1)
+                shiftReleased = true
+            }
+        }
+        super.pressesEnded(presses, with: event)
+        // A lone Shift press-and-release is Caps. Shift+letter, Shift+Space,
+        // Shift+arrows and Shift+Tab all mark the Shift as used, so Caps
+        // never flips after a real combination.
+        if shiftReleased, shiftDownCount == 0, !shiftUsedWithOtherKey, shiftAsCapsEnabled {
+            onCapsToggle()
+        }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        shiftDownCount = 0
+        shiftUsedWithOtherKey = false
+        super.pressesCancelled(presses, with: event)
+    }
 }
 
 /// Zero-height input view: software keyboard fully hidden while the
@@ -125,6 +258,16 @@ struct CodeEditor: UIViewRepresentable {
     var onToggleKeyboard: () -> Void = {}
     var language: String = "en"
     var onToggleLanguage: () -> Void = {}
+    var capsLocked: Bool = false
+    var shiftSpaceLanguageEnabled: Bool = true
+    var shiftAsCapsEnabled: Bool = true
+    var stickyModifiers: Set<String> = []
+    var overwrite: Bool = false
+    var gutterWidth: Double = 28
+    var showLineNumbers: Bool = true
+    var onCapsToggle: () -> Void = {}
+    var onEmulatedCombo: (String, Set<String>) -> Void = { _, _ in }
+    var onFunctionKey: (Int) -> Void = { _ in }
     var onEscape: () -> Void = {}
     var onTextChanged: () -> Void
     var onCursorChanged: () -> Void = {}
@@ -174,7 +317,7 @@ struct CodeEditor: UIViewRepresentable {
         view.smartQuotesType = .no
         view.smartDashesType = .no
         view.smartInsertDeleteType = .no
-        view.textContainerInset = UIEdgeInsets(top: 6, left: 36, bottom: 28, right: 4)
+        view.textContainerInset = UIEdgeInsets(top: 6, left: showLineNumbers ? CGFloat(gutterWidth) + 8 : 8, bottom: 28, right: 4)
         view.textContainer.lineFragmentPadding = 2
         context.coordinator.textView = view
         wireShortcuts(view, context: context)
@@ -202,7 +345,7 @@ struct CodeEditor: UIViewRepresentable {
         }
         view.backgroundColor = theme.bg.ui
         view.tintColor = cursorColor()
-        view.textContainerInset = UIEdgeInsets(top: 6, left: 36, bottom: 28, right: 4)
+        view.textContainerInset = UIEdgeInsets(top: 6, left: showLineNumbers ? CGFloat(gutterWidth) + 8 : 8, bottom: 28, right: 4)
         view.textContainer.lineFragmentPadding = 2
         view.typingAttributes = typingAttributes()
         // Highlight last: setting font/textColor after it would wipe
@@ -239,6 +382,12 @@ struct CodeEditor: UIViewRepresentable {
         view.onDeleteLineShortcut = { context.coordinator.execute(.deleteLine, in: view) }
         view.onToggleKeyboardShortcut = { onToggleKeyboard() }
         view.onLanguageShortcut = { onToggleLanguage() }
+        view.onCapsToggle = { onCapsToggle() }
+        view.onEmulatedCombo = { key, modifiers in onEmulatedCombo(key, modifiers) }
+        view.onFunctionKey = { number in onFunctionKey(number) }
+        view.stickyModifiers = stickyModifiers
+        view.shiftSpaceLanguageEnabled = shiftSpaceLanguageEnabled
+        view.shiftAsCapsEnabled = shiftAsCapsEnabled
         view.onEscapeShortcut = { onEscape() }
         view.onEditorCommand = { context.coordinator.execute($0, in: view) }
         view.onFontShortcut = { delta in onFontSize(delta) }
@@ -251,6 +400,7 @@ struct CodeEditor: UIViewRepresentable {
         var lastLayoutKey = ""
         private var highlightWork: DispatchWorkItem?
         private var lastHighlightKey = ""
+        private var suppressCapsTransform = false
         private static var regexCache: [String: NSRegularExpression] = [:]
         init(_ parent: CodeEditor) { self.parent = parent }
 
@@ -315,6 +465,36 @@ struct CodeEditor: UIViewRepresentable {
                 }
                 return false
             }
+            // App-internal Caps: invert the case of typed letters.
+            // Programmatic inserts (custom keyboard, snippets, commands)
+            // set suppressCapsTransform so they are never flipped twice.
+            if parent.capsLocked, !suppressCapsTransform, text.count == 1,
+               let scalar = text.unicodeScalars.first,
+               CharacterSet.letters.contains(scalar) {
+                let flipped = text == text.uppercased() ? text.lowercased() : text.uppercased()
+                suppressCapsTransform = true
+                if parent.overwrite, range.length == 0 {
+                    let ns = textView.text as NSString
+                    if range.location < ns.length,
+                       ns.substring(with: NSRange(location: range.location, length: 1)) != "\n" {
+                        textView.selectedRange = NSRange(location: range.location, length: 1)
+                    }
+                }
+                textView.insertText(flipped)
+                suppressCapsTransform = false
+                return false
+            }
+            if parent.overwrite, !suppressCapsTransform, text.count == 1, text != "\n", range.length == 0 {
+                let ns = textView.text as NSString
+                if range.location < ns.length,
+                   ns.substring(with: NSRange(location: range.location, length: 1)) != "\n" {
+                    suppressCapsTransform = true
+                    textView.selectedRange = NSRange(location: range.location, length: 1)
+                    textView.insertText(text)
+                    suppressCapsTransform = false
+                    return false
+                }
+            }
             let pairs: [String: String] = ["{": "}", "(": ")", "[": "]", "\"": "\""]
             let nsText = textView.text as NSString
             // Overtype auto-inserted closing bracket instead of duplicating it
@@ -363,7 +543,9 @@ struct CodeEditor: UIViewRepresentable {
         func execute(_ command: EditorCommand, in view: UITextView) {
             switch command {
             case .insert(let value):
+                suppressCapsTransform = true
                 view.insertText(value)
+                suppressCapsTransform = false
             case .moveLeft:
                 move(view, offset: -1)
             case .moveRight:
@@ -399,7 +581,9 @@ struct CodeEditor: UIViewRepresentable {
                 highlight(view)
                 parent.onTextChanged()
             case .insertPair(let value):
+                suppressCapsTransform = true
                 view.insertText(value)
+                suppressCapsTransform = false
                 move(view, offset: -1)
             case .duplicateLine:
                 let ns = view.text as NSString
@@ -551,6 +735,28 @@ struct CodeEditor: UIViewRepresentable {
                 }
                 view.selectedRange = NSRange(location: location, length: 0)
                 view.scrollRangeToVisible(view.selectedRange)
+            case .selectLeft, .selectRight, .selectUp, .selectDown:
+                let ns = view.text as NSString
+                let selection = view.selectedRange
+                let anchor = selection.location
+                let head = selection.location + selection.length
+                switch command {
+                case .selectLeft:
+                    let newHead = max(0, head - 1)
+                    view.selectedRange = NSRange(location: min(anchor, newHead), length: abs(newHead - anchor))
+                case .selectRight:
+                    let newHead = min(ns.length, head + 1)
+                    view.selectedRange = NSRange(location: min(anchor, newHead), length: abs(newHead - anchor))
+                case .selectUp, .selectDown:
+                    moveLine(view, direction: command == .selectUp ? -1 : 1)
+                    let newHead = view.selectedRange.location
+                    view.selectedRange = NSRange(location: min(anchor, newHead), length: abs(newHead - anchor))
+                default:
+                    break
+                }
+                view.scrollRangeToVisible(view.selectedRange)
+            case .deleteBackward:
+                view.deleteBackward()
             case .deleteForward:
                 let ns = view.text as NSString
                 if view.selectedRange.length == 0, view.selectedRange.location < ns.length {
@@ -595,7 +801,7 @@ struct CodeEditor: UIViewRepresentable {
         }
 
         func installKeyboard(in view: UITextView) {
-            let signature = "\(parent.customKeyboard)|\(parent.hideKeyboard)|\(parent.language)|\(parent.theme.name)|\(parent.keyboardScale)|\(parent.keyRadius)|\(parent.intensity)|\(parent.animations)|\(parent.landscape)"
+            let signature = "\(parent.customKeyboard)|\(parent.hideKeyboard)|\(parent.language)|\(parent.capsLocked)|\(parent.shiftSpaceLanguageEnabled)|\(parent.shiftAsCapsEnabled)|\(parent.theme.name)|\(parent.keyboardScale)|\(parent.keyRadius)|\(parent.intensity)|\(parent.animations)|\(parent.landscape)"
             guard signature != keyboardSignature else { return }
             keyboardSignature = signature
             if parent.hideKeyboard {
@@ -614,7 +820,17 @@ struct CodeEditor: UIViewRepresentable {
                     onDeleteWord: { [weak self] in self?.keyboardDeleteWord() },
                     onMove: { [weak self] dx, dy in self?.keyboardMove(dx: dx, dy: dy) },
                     onHide: { [weak self] in self?.parent.onToggleKeyboard() },
-                    onRun: { [weak self] in self?.parent.onRun() }
+                    onRun: { [weak self] in self?.parent.onRun() },
+                    language: parent.language,
+                    capsLocked: parent.capsLocked,
+                    shiftSpaceLanguageEnabled: parent.shiftSpaceLanguageEnabled,
+                    shiftAsCapsEnabled: parent.shiftAsCapsEnabled,
+                    onToggleLanguage: { [weak self] in self?.parent.onToggleLanguage() },
+                    onCapsToggle: { [weak self] in self?.parent.onCapsToggle() },
+                    onLanguageChanged: { [weak self] language in
+                        guard let self, self.parent.language != language else { return }
+                        self.parent.onToggleLanguage()
+                    }
                 )
                 view.inputAccessoryView = nil
             } else {
@@ -632,6 +848,19 @@ struct CodeEditor: UIViewRepresentable {
 
         private func keyboardInsert(_ text: String) {
             guard let view = textView else { return }
+            if !parent.stickyModifiers.isEmpty {
+                let identifier: String
+                switch text {
+                case " ": identifier = "space"
+                case "\n": identifier = "enter"
+                case "    ": identifier = "tab"
+                default: identifier = text.lowercased()
+                }
+                parent.onEmulatedCombo(identifier, parent.stickyModifiers)
+                return
+            }
+            suppressCapsTransform = true
+            defer { suppressCapsTransform = false }
             if text == "    " {
                 let ns = view.text as NSString
                 let cursor = min(view.selectedRange.location, ns.length)
@@ -694,6 +923,10 @@ struct CodeEditor: UIViewRepresentable {
         }
 
         private func keyboardDelete() {
+            if !parent.stickyModifiers.isEmpty {
+                parent.onEmulatedCombo("backspace", parent.stickyModifiers)
+                return
+            }
             textView?.deleteBackward()
         }
 
@@ -729,6 +962,11 @@ struct CodeEditor: UIViewRepresentable {
 
         private func keyboardMove(dx: Int, dy: Int) {
             guard let view = textView else { return }
+            if !parent.stickyModifiers.isEmpty {
+                let identifier = dy < 0 ? "arrowUp" : dy > 0 ? "arrowDown" : dx < 0 ? "arrowLeft" : "arrowRight"
+                parent.onEmulatedCombo(identifier, parent.stickyModifiers)
+                return
+            }
             if dy != 0 {
                 moveLine(view, direction: dy)
             } else if dx != 0 {
@@ -942,12 +1180,18 @@ final class SharpKeyboardView: UIInputView {
     private let onMove: (Int, Int) -> Void
     private let onHide: () -> Void
     private let onRun: () -> Void
+    private let shiftSpaceLanguageEnabled: Bool
+    private let shiftAsCapsEnabled: Bool
+    private let onToggleLanguage: () -> Void
+    private let onCapsToggle: () -> Void
+    private let onLanguageChanged: (String) -> Void
 
-    private var mode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "sharplab.keyboard.mode") ?? "") ?? .en {
+    private var mode: Mode = .en {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "sharplab.keyboard.mode")
             if mode == .en || mode == .ru {
                 UserDefaults.standard.set(mode.rawValue, forKey: "sharplab.keyboard.language")
+                onLanguageChanged(mode.rawValue)
             }
         }
     }
@@ -974,7 +1218,11 @@ final class SharpKeyboardView: UIInputView {
 
     init(theme: IDETheme, scale: Double, radius: Double, intensity: Double, animations: Bool, landscape: Bool,
          onInsert: @escaping (String) -> Void, onDelete: @escaping () -> Void, onDeleteWord: @escaping () -> Void,
-         onMove: @escaping (Int, Int) -> Void, onHide: @escaping () -> Void, onRun: @escaping () -> Void) {
+         onMove: @escaping (Int, Int) -> Void, onHide: @escaping () -> Void, onRun: @escaping () -> Void,
+         language: String = "en", capsLocked: Bool = false,
+         shiftSpaceLanguageEnabled: Bool = true, shiftAsCapsEnabled: Bool = true,
+         onToggleLanguage: @escaping () -> Void = {}, onCapsToggle: @escaping () -> Void = {},
+         onLanguageChanged: @escaping (String) -> Void = { _ in }) {
         self.theme = theme
         self.scale = scale
         self.radius = radius
@@ -987,6 +1235,19 @@ final class SharpKeyboardView: UIInputView {
         self.onMove = onMove
         self.onHide = onHide
         self.onRun = onRun
+        self.shiftSpaceLanguageEnabled = shiftSpaceLanguageEnabled
+        self.shiftAsCapsEnabled = shiftAsCapsEnabled
+        self.onToggleLanguage = onToggleLanguage
+        self.onCapsToggle = onCapsToggle
+        self.onLanguageChanged = onLanguageChanged
+        self.capsLocked = capsLocked
+        self.shifted = capsLocked
+        let savedMode = Mode(rawValue: UserDefaults.standard.string(forKey: "sharplab.keyboard.mode") ?? "") ?? .en
+        if (savedMode == .en || savedMode == .ru), savedMode.rawValue != language {
+            self.mode = Mode(rawValue: language) ?? .en
+        } else {
+            self.mode = savedMode
+        }
         let screen = UIScreen.main.bounds
         super.init(frame: CGRect(x: 0, y: 0, width: landscape ? max(screen.width, screen.height) : min(screen.width, screen.height), height: 236), inputViewStyle: .keyboard)
         allowsSelfSizing = true
@@ -1247,7 +1508,18 @@ final class SharpKeyboardView: UIInputView {
         modeLong.minimumPressDuration = 0.42
         modeKey.addGestureRecognizer(modeLong)
         let tabKey = makeKey("Tab", kind: .action, weight: 1.1) { [weak self] in self?.onInsert("    ") }
-        let spaceKey = makeKey("пробел · свайп = курсор", kind: .letter, weight: landscape ? 4.2 : 2.6) { [weak self] in self?.onInsert(" ") }
+        let spaceKey = makeKey("пробел · свайп = курсор", kind: .letter, weight: landscape ? 4.2 : 2.6) { [weak self] in
+            guard let self else { return }
+            // Temporary Shift + Space switches language inside SharpLab.
+            // With Caps locked, Space stays a space.
+            if self.shiftSpaceLanguageEnabled, self.shifted, !self.capsLocked {
+                self.shifted = false
+                self.onToggleLanguage()
+                self.rebuild()
+                return
+            }
+            self.onInsert(" ")
+        }
         spaceKey.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .medium)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(spacePanned(_:)))
         spaceKey.addGestureRecognizer(pan)
@@ -1348,13 +1620,47 @@ final class SharpKeyboardView: UIInputView {
     }
 
     private func shiftTapped() {
+        if shiftAsCapsEnabled {
+            // One tap on Shift is Caps, exactly like the physical key.
+            // Temporary one-letter Shift is Shift+Space's partner state:
+            // it is armed by tapping Shift while Caps is on is not needed;
+            // language switching uses the armed state below.
+            if capsLocked {
+                capsLocked = false
+                shifted = false
+                onCapsToggle()
+            } else if shifted {
+                // Second tap while armed: this was a lone Shift, so Caps.
+                shifted = false
+                capsLocked = true
+                shifted = true
+                onCapsToggle()
+            } else {
+                // First tap arms temporary Shift so Shift+Space and
+                // Shift+letter work; a quick second tap turns it into Caps,
+                // and a lone tap becomes Caps after a short pause.
+                shifted = true
+                let armedAt = Date()
+                lastShiftTap = armedAt
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in
+                    guard let self, self.shifted, !self.capsLocked, self.lastShiftTap == armedAt else { return }
+                    self.capsLocked = true
+                    self.onCapsToggle()
+                    self.rebuild()
+                }
+            }
+            rebuild()
+            return
+        }
         let now = Date()
         if now.timeIntervalSince(lastShiftTap) < 0.35 {
             capsLocked.toggle()
             shifted = capsLocked
+            onCapsToggle()
         } else if capsLocked {
             capsLocked = false
             shifted = false
+            onCapsToggle()
         } else {
             shifted.toggle()
         }

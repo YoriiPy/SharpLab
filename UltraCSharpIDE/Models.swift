@@ -35,6 +35,28 @@ struct IDESettings: Codable {
     var hideKeyboard: Bool? = nil
     var lineHeightScale: Double? = nil
     var comfortVersion: Int? = nil
+    // Customization (8.32). All optional so old settings.json keeps
+    // decoding and the backend token/pairing survive the upgrade.
+    var shiftSpaceLanguageEnabled: Bool? = nil
+    var shiftAsCapsEnabled: Bool? = nil
+    var panelCompactness: Double? = nil
+    var showLineNumbers: Bool? = nil
+    var gutterWidth: Double? = nil
+    var suggestionLimit: Int? = nil
+    var suggestionHeight: Double? = nil
+    var mockupEnabled: Bool? = nil
+    var mockupCollapsed: Bool? = nil
+    var mockupPreset: String? = nil
+    var mockupScale: Double? = nil
+    var mockupHeight: Double? = nil
+    var mockupOpacity: Double? = nil
+    var mockupPosition: String? = nil
+    var mockupAlwaysShow: Bool? = nil
+    var mockupShowFunctionRow: Bool? = nil
+    var mockupShowNavigation: Bool? = nil
+    var mockupShowArrows: Bool? = nil
+    var mockupShowNumpad: Bool? = nil
+    var mockupRemaps: [String: String]? = nil
 
     var theme: IDETheme { customThemeJSON.flatMap(IDETheme.fromJSON) ?? IDETheme.named(themeName) }
     var useCustomKeyboard: Bool { customKeyboard ?? true }
@@ -44,6 +66,25 @@ struct IDESettings: Codable {
     var keyCornerRadius: Double { min(16, max(2, keyRadius ?? 9)) }
     var intensity: Double { min(1.4, max(0.4, colorIntensity ?? 1.0)) }
     var animations: Bool { animationsEnabled ?? true }
+    var shiftSpaceLanguage: Bool { shiftSpaceLanguageEnabled ?? true }
+    var shiftAsCaps: Bool { shiftAsCapsEnabled ?? true }
+    var panelsScale: Double { min(1.25, max(0.75, panelCompactness ?? 1.0)) }
+    var lineNumbersVisible: Bool { showLineNumbers ?? true }
+    var gutter: Double { min(44, max(18, gutterWidth ?? 28)) }
+    var completionsLimit: Int { min(20, max(4, suggestionLimit ?? 12)) }
+    var completionsHeight: Double { min(160, max(48, suggestionHeight ?? 84)) }
+    var keyboardMockupEnabled: Bool { mockupEnabled ?? true }
+    var keyboardMockupCollapsed: Bool { mockupCollapsed ?? true }
+    var keyboardMockupPreset: String { mockupPreset ?? "75" }
+    var keyboardMockupScale: Double { min(1.3, max(0.7, mockupScale ?? 1.0)) }
+    var keyboardMockupHeight: Double { min(320, max(120, mockupHeight ?? 196)) }
+    var keyboardMockupOpacity: Double { min(1.0, max(0.55, mockupOpacity ?? 0.97)) }
+    var keyboardMockupPosition: String { mockupPosition ?? "bottom" }
+    var keyboardMockupAlwaysShow: Bool { mockupAlwaysShow ?? false }
+    var mockupFunctionRow: Bool { mockupShowFunctionRow ?? true }
+    var mockupNavigation: Bool { mockupShowNavigation ?? true }
+    var mockupArrows: Bool { mockupShowArrows ?? true }
+    var mockupNumpad: Bool { mockupShowNumpad ?? true }
 }
 
 struct CompletionItem: Identifiable, Decodable {

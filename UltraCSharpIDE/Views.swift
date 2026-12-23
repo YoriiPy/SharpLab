@@ -109,11 +109,16 @@ struct SettingsView: View {
     @State private var selfTestResults: [(name: String, passed: Bool, output: String)] = []
     @State private var keyboardPreviewText = "Console.WriteLine(\"Привет!\");"
     @State private var themeJSONText = ""
+    @AppStorage("sharplab.keyboard.language") private var keyboardLanguage = "en"
+    @AppStorage("sharplab.keyboard.capsLocked") private var capsLocked = false
+    @State private var remapKey = "f5"
+    @State private var remapAction = "default"
+    @State private var confirmingReset = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Редактор") {
+                Section("Кастомизация · Редактор") {
                     Toggle("Тёмная тема", isOn: $store.settings.darkTheme)
                     Toggle("Перенос строк", isOn: $store.settings.lineWrap)
                     Toggle("Автосохранение", isOn: $store.settings.autoSave)
@@ -134,7 +139,40 @@ struct SettingsView: View {
                         Text("\(Int(store.settings.editorLineHeight * 100))%").monospacedDigit()
                     }
                 }
-                Section("Тема IDE") {
+                    Toggle("Номера строк", isOn: Binding(
+                        get: { store.settings.lineNumbersVisible },
+                        set: { store.settings.showLineNumbers = $0 }
+                    ))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Ширина поля номеров")
+                        Slider(value: Binding(
+                            get: { store.settings.gutter },
+                            set: { store.settings.gutterWidth = $0 }
+                        ), in: 18...44, step: 1)
+                        Text("\(Int(store.settings.gutter))").monospacedDigit()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Компактность панелей")
+                        Slider(value: Binding(
+                            get: { store.settings.panelsScale },
+                            set: { store.settings.panelCompactness = $0 }
+                        ), in: 0.75...1.25, step: 0.05)
+                        Text("\(Int(store.settings.panelsScale * 100))%").monospacedDigit()
+                    }
+                    Stepper("Подсказок на экране: \(store.settings.completionsLimit)", value: Binding(
+                        get: { store.settings.completionsLimit },
+                        set: { store.settings.suggestionLimit = $0 }
+                    ), in: 4...20)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Высота подсказок")
+                        Slider(value: Binding(
+                            get: { store.settings.completionsHeight },
+                            set: { store.settings.suggestionHeight = $0 }
+                        ), in: 48...160, step: 4)
+                        Text("\(Int(store.settings.completionsHeight))").monospacedDigit()
+                    }
+                }
+                Section("Кастомизация · Тема") {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("using System;").foregroundStyle(store.settings.theme.keyword.color)
                         Text("// заметка").foregroundStyle(store.settings.theme.comment.color)
@@ -207,14 +245,31 @@ struct SettingsView: View {
                     }
                     .font(.caption.weight(.semibold))
                 }
-                Section("Клавиатура и красота") {
+                Section("Кастомизация · Клавиатура и язык") {
                     Toggle("Скрыть клавиатуру", isOn: Binding(
                         get: { store.settings.keyboardHidden },
                         set: { store.settings.hideKeyboard = $0 }
                     ))
                     Text("Для физической клавиатуры: экранная клавиатура полностью скрыта, код занимает весь экран, печатать можно подключённой клавой. Вернуть — кнопкой с клавиатурой в редакторе или Cmd+K.")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Text("Язык RU/EN: кнопка EN/RU в редакторе или Win+Space / Ctrl+Space переключают раскладку SharpLab. Системную раскладку физической клавиатуры iOS не даёт менять из приложения — она переключается клавишей Globe или Ctrl+Space на самой клавиатуре.")
+                    Picker("Язык SharpLab", selection: $keyboardLanguage) {
+                        Text("EN").tag("en")
+                        Text("RU").tag("ru")
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: keyboardLanguage) { _, value in
+                        UserDefaults.standard.set(value, forKey: "sharplab.keyboard.mode")
+                    }
+                    Toggle("Shift+Space — смена языка", isOn: Binding(
+                        get: { store.settings.shiftSpaceLanguage },
+                        set: { store.settings.shiftSpaceLanguageEnabled = $0 }
+                    ))
+                    Toggle("Одиночный Shift — Caps", isOn: Binding(
+                        get: { store.settings.shiftAsCaps },
+                        set: { store.settings.shiftAsCapsEnabled = $0 }
+                    ))
+                    Toggle("Caps сейчас включён", isOn: $capsLocked)
+                    Text("Shift+Space меняет язык внутри SharpLab и не вставляет пробел. Просто нажать и отпустить Shift — Caps. Shift+буква даёт заглавную и Caps не переключает.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Toggle("Кастомная клавиатура C#", isOn: Binding(
                         get: { store.settings.useCustomKeyboard },
@@ -284,6 +339,128 @@ struct SettingsView: View {
                     .frame(height: SharpKeyboardView.contentHeight(scale: store.settings.keyboardHeightScale, landscape: false))
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                Section("Кастомизация · Макет клавиатуры") {
+                    Toggle("Показывать макет", isOn: Binding(
+                        get: { store.settings.keyboardMockupEnabled },
+                        set: { store.settings.mockupEnabled = $0 }
+                    ))
+                    Toggle("Свёрнут", isOn: Binding(
+                        get: { store.settings.keyboardMockupCollapsed },
+                        set: { store.settings.mockupCollapsed = $0 }
+                    ))
+                    Toggle("Показывать всегда", isOn: Binding(
+                        get: { store.settings.keyboardMockupAlwaysShow },
+                        set: { store.settings.mockupAlwaysShow = $0 }
+                    ))
+                    Text("По умолчанию макет свёрнут и появляется, когда экранная клавиатура скрыта для физической. «Всегда» показывает его и поверх обычной работы.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Picker("Размер макета", selection: Binding(
+                        get: { store.settings.keyboardMockupPreset },
+                        set: { store.settings.mockupPreset = $0 }
+                    )) {
+                        Text("60%").tag("60")
+                        Text("75%").tag("75")
+                        Text("TKL").tag("tkl")
+                        Text("Полная").tag("full")
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Положение", selection: Binding(
+                        get: { store.settings.keyboardMockupPosition },
+                        set: { store.settings.mockupPosition = $0 }
+                    )) {
+                        Text("Снизу").tag("bottom")
+                        Text("Сверху").tag("top")
+                        Text("Поверх").tag("overlay")
+                    }
+                    .pickerStyle(.segmented)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Масштаб клавиш")
+                        Slider(value: Binding(
+                            get: { store.settings.keyboardMockupScale },
+                            set: { store.settings.mockupScale = $0 }
+                        ), in: 0.7...1.3, step: 0.05)
+                        Text("\(Int(store.settings.keyboardMockupScale * 100))%").monospacedDigit()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Высота макета")
+                        Slider(value: Binding(
+                            get: { store.settings.keyboardMockupHeight },
+                            set: { store.settings.mockupHeight = $0 }
+                        ), in: 120...320, step: 4)
+                        Text("\(Int(store.settings.keyboardMockupHeight))").monospacedDigit()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Прозрачность")
+                        Slider(value: Binding(
+                            get: { store.settings.keyboardMockupOpacity },
+                            set: { store.settings.mockupOpacity = $0 }
+                        ), in: 0.55...1.0, step: 0.01)
+                        Text("\(Int(store.settings.keyboardMockupOpacity * 100))%").monospacedDigit()
+                    }
+                    Toggle("Ряд F1–F12", isOn: Binding(
+                        get: { store.settings.mockupFunctionRow },
+                        set: { store.settings.mockupShowFunctionRow = $0 }
+                    ))
+                    Toggle("Навигация Home/End/PageUp/PageDown", isOn: Binding(
+                        get: { store.settings.mockupNavigation },
+                        set: { store.settings.mockupShowNavigation = $0 }
+                    ))
+                    Toggle("Стрелки", isOn: Binding(
+                        get: { store.settings.mockupArrows },
+                        set: { store.settings.mockupShowArrows = $0 }
+                    ))
+                    Toggle("Цифровой блок", isOn: Binding(
+                        get: { store.settings.mockupNumpad },
+                        set: { store.settings.mockupShowNumpad = $0 }
+                    ))
+                    Text("Модификаторы липкие: нажми Ctrl, Win, Alt или Shift на макете, затем другую клавишу. Повторное нажатие отменяет. Shift без другой клавиши становится Caps.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Picker("Переназначить клавишу", selection: $remapKey) {
+                        ForEach(KeyboardMockupView.remappableKeys) { key in
+                            Text(key.label).tag(key.id)
+                        }
+                    }
+                    Picker("Действие", selection: $remapAction) {
+                        ForEach(MockupActionCatalog.actions, id: \.id) { action in
+                            Text(action.title).tag(action.id)
+                        }
+                    }
+                    Button("Сохранить переназначение") {
+                        var remaps = store.settings.mockupRemaps ?? [:]
+                        if remapAction == "default" {
+                            remaps.removeValue(forKey: remapKey)
+                        } else {
+                            remaps[remapKey] = remapAction
+                        }
+                        store.settings.mockupRemaps = remaps
+                        status = "Клавиша переназначена"
+                    }
+                    if let remaps = store.settings.mockupRemaps, !remaps.isEmpty {
+                        ForEach(remaps.sorted { $0.key < $1.key }, id: \.key) { key, action in
+                            HStack {
+                                Text(key).font(.caption.monospaced())
+                                Spacer()
+                                Text(MockupActionCatalog.title(action)).font(.caption).foregroundStyle(.secondary)
+                                Button(role: .destructive) {
+                                    var updated = store.settings.mockupRemaps ?? [:]
+                                    updated.removeValue(forKey: key)
+                                    store.settings.mockupRemaps = updated
+                                } label: { Image(systemName: "trash") }
+                            }
+                        }
+                        Button("Сбросить все переназначения", role: .destructive) {
+                            store.settings.mockupRemaps = [:]
+                        }
+                    }
+                }
+                Section("Кастомизация · Сброс") {
+                    Button("Сбросить к комфортному виду", role: .destructive) {
+                        confirmingReset = true
+                    }
+                    Text("Сервер, токен подключения и проекты не трогаются.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Режим работы") {
                     Toggle("Полностью локально без интернета", isOn: Binding(
@@ -359,6 +536,10 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .confirmationDialog("Сбросить кастомизацию?", isPresented: $confirmingReset, titleVisibility: .visible) {
+                Button("Сбросить", role: .destructive) { resetCustomization() }
+                Button("Отмена", role: .cancel) {}
+            }
             .navigationTitle("Настройки")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -370,6 +551,48 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
+    private func resetCustomization() {
+        var settings = store.settings
+        settings.darkTheme = true
+        settings.fontSize = 12.5
+        settings.lineWrap = false
+        settings.completionEnabled = true
+        settings.themeName = nil
+        settings.customThemeJSON = nil
+        settings.customKeyboard = true
+        settings.keyboardScale = 0.82
+        settings.keyRadius = 9
+        settings.colorIntensity = 1.0
+        settings.animationsEnabled = true
+        settings.hideKeyboard = false
+        settings.lineHeightScale = 1.14
+        settings.shiftSpaceLanguageEnabled = true
+        settings.shiftAsCapsEnabled = true
+        settings.panelCompactness = 1.0
+        settings.showLineNumbers = true
+        settings.gutterWidth = 28
+        settings.suggestionLimit = 12
+        settings.suggestionHeight = 84
+        settings.mockupEnabled = true
+        settings.mockupCollapsed = true
+        settings.mockupPreset = "75"
+        settings.mockupScale = 1.0
+        settings.mockupHeight = 196
+        settings.mockupOpacity = 0.97
+        settings.mockupPosition = "bottom"
+        settings.mockupAlwaysShow = false
+        settings.mockupShowFunctionRow = true
+        settings.mockupShowNavigation = true
+        settings.mockupShowArrows = true
+        settings.mockupShowNumpad = true
+        settings.mockupRemaps = [:]
+        store.settings = settings
+        keyboardLanguage = "en"
+        UserDefaults.standard.set("en", forKey: "sharplab.keyboard.mode")
+        capsLocked = false
+        status = "Кастомизация сброшена"
+    }
+
     private func pair() async {
         let client = BackendClient(baseURL: store.settings.backendURL, token: "")
         do {
@@ -457,12 +680,322 @@ struct WorkspaceView: View {
     @State private var cachedColumn = 1
     @Environment(\.dismiss) private var dismissWorkspace
     @AppStorage("sharplab.keyboard.language") private var keyboardLanguage = "en"
+    @AppStorage("sharplab.keyboard.capsLocked") private var capsLocked = false
+    @AppStorage("sharplab.keyboard.overwrite") private var overwriteMode = false
+    @State private var stickyModifiers: Set<String> = []
+    @State private var shiftArmWork: DispatchWorkItem?
+    @State private var showCustomization = false
 
     private func toggleLanguage() {
         keyboardLanguage = keyboardLanguage == "ru" ? "en" : "ru"
         UserDefaults.standard.set(keyboardLanguage, forKey: "sharplab.keyboard.mode")
-        status = "Раскладка SharpLab: \(keyboardLanguage.uppercased()) • системная физическая: Globe или Ctrl+Space"
+        status = "Язык SharpLab: \(keyboardLanguage.uppercased())"
         command = .focus
+    }
+
+
+    private func toggleCaps() {
+        capsLocked.toggle()
+        status = capsLocked ? "Caps включён" : "Caps выключен"
+        command = .focus
+    }
+
+    private func cancelShiftArm() {
+        shiftArmWork?.cancel()
+        shiftArmWork = nil
+    }
+
+    private func armMockupShift() {
+        if stickyModifiers.contains("shift") {
+            // Second tap with nothing in between: a lone Shift, so Caps.
+            cancelShiftArm()
+            stickyModifiers.remove("shift")
+            if store.settings.shiftAsCaps { toggleCaps() }
+            return
+        }
+        stickyModifiers.insert("shift")
+        cancelShiftArm()
+        guard store.settings.shiftAsCaps else { return }
+        let work = DispatchWorkItem { [self] in
+            guard stickyModifiers.contains("shift") else { return }
+            stickyModifiers.remove("shift")
+            toggleCaps()
+        }
+        shiftArmWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85, execute: work)
+    }
+
+    private func toggleSticky(_ modifier: String) {
+        if stickyModifiers.contains(modifier) {
+            stickyModifiers.remove(modifier)
+        } else {
+            stickyModifiers.insert(modifier)
+        }
+        command = .focus
+    }
+
+    private func handleFunctionKey(_ number: Int) {
+        cancelShiftArm()
+        stickyModifiers = []
+        switch number {
+        case 1:
+            quickInfo = LocalCSharp.quickInfo(files: sourcePayloads(), text: text, cursor: cursor)
+            showingQuickInfo = true
+        case 2:
+            symbolRename = currentWord(); showingSymbolRename = true
+        case 3:
+            showSearch = true
+        case 4:
+            showOutline = true
+        case 5:
+            runFromKeyboard()
+        case 6:
+            consoleTab = 0; showConsole = true
+        case 7:
+            consoleTab = 1; showConsole = true
+        case 8:
+            showTutor = true
+        case 9:
+            showFiles = true
+        case 10:
+            showSearch = true
+        case 11:
+            focusMode.toggle()
+        case 12:
+            showCustomization = true
+        default:
+            break
+        }
+        status = "F\(number)"
+    }
+
+    private func performMockupAction(_ action: String) {
+        switch action {
+        case "language": toggleLanguage()
+        case "caps": toggleCaps()
+        case "run": runFromKeyboard()
+        case "save": saveCurrent(force: true); status = "Сохранено"
+        case "find": showSearch = true
+        case "toggleKeyboard":
+            store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus
+        case "customization": showCustomization = true
+        case "escape": handleEscape()
+        case "tab": command = .indentLine
+        case "shiftTab": command = .outdentLine
+        case "delete": command = .deleteForward
+        case "backspace": command = .deleteBackward
+        case "enter": command = .insert("\n")
+        case "space": command = .insert(" ")
+        case "comment": command = .toggleComment
+        case "duplicate": command = .duplicateLine
+        case "deleteLine": command = .deleteLine
+        case "selectLine": command = .selectLine
+        case "undo": command = .undo
+        case "redo": command = .redo
+        case "insertSemicolon": command = .insert(";")
+        case "insertBraces": command = .insertPair("{}")
+        case "insertParens": command = .insertPair("()")
+        case "insertBrackets": command = .insertPair("[]")
+        case "insertArrow": command = .insert("=>")
+        case "insertEquals": command = .insert("==")
+        case "insertAnd": command = .insert("&&")
+        case "insertOr": command = .insert("||")
+        case "modifierShift": armMockupShift()
+        case "modifierCtrl": toggleSticky("ctrl")
+        case "modifierAlt": toggleSticky("alt")
+        case "modifierCmd": toggleSticky("cmd")
+        default: break
+        }
+    }
+
+    private func handleEscape() {
+        if !completions.isEmpty || signatureHelp != nil {
+            completionsDismissed = true
+        } else {
+            store.settings.hideKeyboard = true
+        }
+        command = .focus
+    }
+
+    private func insertTyped(_ value: String, modifiers: Set<String>) {
+        var result = value
+        if result.count == 1, let scalar = result.unicodeScalars.first,
+           CharacterSet.letters.contains(scalar) {
+            let upper = capsLocked != modifiers.contains("shift")
+            result = upper ? result.uppercased() : result.lowercased()
+        }
+        command = .insert(result)
+    }
+
+    private func handleEmulatedCombo(_ key: String, modifiers: Set<String>) {
+        cancelShiftArm()
+        stickyModifiers = []
+        let cmdOrCtrl = modifiers.contains("cmd") || modifiers.contains("ctrl")
+        if key == "space", modifiers.contains("shift"), store.settings.shiftSpaceLanguage {
+            toggleLanguage()
+            return
+        }
+        if cmdOrCtrl {
+            switch key {
+            case "r": runFromKeyboard(); return
+            case "s": saveCurrent(force: true); status = "Сохранено"; return
+            case "f": showSearch = true; return
+            case "k":
+                if modifiers.contains("shift") { command = .deleteLine }
+                else { store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus }
+                return
+            case "l": command = .selectLine; return
+            case "d": command = .duplicateLine; return
+            case "/": command = .toggleComment; return
+            case "z": command = modifiers.contains("shift") ? .redo : .undo; return
+            case "arrowLeft": command = .lineStart; return
+            case "arrowRight": command = .lineEnd; return
+            case "arrowUp": command = .docStart; return
+            case "arrowDown": command = .docEnd; return
+            case "=": store.settings.fontSize = min(20, store.settings.fontSize + 0.5); return
+            case "-": store.settings.fontSize = max(10, store.settings.fontSize - 0.5); return
+            case "0": store.settings.fontSize = 12.5; return
+            default: break
+            }
+        }
+        if modifiers.contains("alt") {
+            switch key {
+            case "arrowLeft": command = .wordLeft; return
+            case "arrowRight": command = .wordRight; return
+            default: break
+            }
+        }
+        switch key {
+        case "esc": handleEscape()
+        case "tab": command = modifiers.contains("shift") ? .outdentLine : .indentLine
+        case "enter": command = .insert("\n")
+        case "space": command = .insert(" ")
+        case "delete": command = .deleteForward
+        case "backspace": command = .deleteBackward
+        case "home": command = .lineStart
+        case "end": command = .lineEnd
+        case "pageUp": command = .pageUp
+        case "pageDown": command = .pageDown
+        case "insert":
+            overwriteMode.toggle(); status = overwriteMode ? "Insert: замена" : "Insert: вставка"
+        case "arrowLeft": command = modifiers.contains("shift") ? .selectLeft : .moveLeft
+        case "arrowRight": command = modifiers.contains("shift") ? .selectRight : .moveRight
+        case "arrowUp": command = modifiers.contains("shift") ? .selectUp : .moveUp
+        case "arrowDown": command = modifiers.contains("shift") ? .selectDown : .moveDown
+        default:
+            if key.count == 1, !cmdOrCtrl, !modifiers.contains("alt") {
+                insertTyped(key, modifiers: modifiers)
+            } else {
+                status = "Комбинация не назначена"
+            }
+        }
+    }
+
+    private func mockupCharacter(for id: String) -> String? {
+        let ruLetters: [String: String] = [
+            "q": "й", "w": "ц", "e": "у", "r": "к", "t": "е", "y": "н", "u": "г",
+            "i": "ш", "o": "щ", "p": "з", "a": "ф", "s": "ы", "d": "в", "f": "а",
+            "g": "п", "h": "р", "j": "о", "k": "л", "l": "д", "z": "я", "x": "ч",
+            "c": "с", "v": "м", "b": "и", "n": "т", "m": "ь",
+            "bracketLeft": "х", "bracketRight": "ъ", "semicolon": "ж", "quote": "э",
+            "comma": "б", "period": "ю", "grave": "ё", "slash": "."
+        ]
+        if keyboardLanguage == "ru", let value = ruLetters[id] { return value }
+        let en: [String: String] = [
+            "grave": "`", "minus": "-", "equals": "=", "bracketLeft": "[", "bracketRight": "]",
+            "backslash": "\\", "semicolon": ";", "quote": "'", "comma": ",", "period": ".", "slash": "/"
+        ]
+        if let value = en[id] { return value }
+        if id.hasPrefix("digit"), let digit = id.last { return String(digit) }
+        if id.hasPrefix("numpad"), let digit = id.last, digit.isNumber { return String(digit) }
+        switch id {
+        case "numpadDivide": return "/"
+        case "numpadMultiply": return "*"
+        case "numpadMinus": return "-"
+        case "numpadPlus": return "+"
+        case "numpadDecimal": return "."
+        default: break
+        }
+        if id.count == 1 { return id }
+        return nil
+    }
+
+    private func shiftedSymbol(_ value: String) -> String {
+        let map: [String: String] = ["1": "!", "2": "@", "3": "#", "4": "$", "5": "%",
+                                     "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
+                                     "-": "_", "=": "+", "[": "{", "]": "}", "\\": "|",
+                                     ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?", "`": "~"]
+        return map[value] ?? value
+    }
+
+    private func handleMockupKey(_ id: String) {
+        if let action = store.settings.mockupRemaps?[id], action != "default" {
+            cancelShiftArm()
+            if !action.hasPrefix("modifier") { stickyModifiers = [] }
+            performMockupAction(action)
+            return
+        }
+        switch id {
+        case "shiftLeft", "shiftRight":
+            armMockupShift()
+            return
+        case "ctrlLeft", "ctrlRight":
+            cancelShiftArm(); toggleSticky("ctrl"); return
+        case "altLeft", "altRight":
+            cancelShiftArm(); toggleSticky("alt"); return
+        case "winLeft", "winRight", "menu":
+            cancelShiftArm(); toggleSticky("cmd"); return
+        case "caps":
+            cancelShiftArm(); stickyModifiers = []; toggleCaps(); return
+        default:
+            break
+        }
+        if id.hasPrefix("f"), let number = Int(id.dropFirst()), (1...12).contains(number) {
+            handleFunctionKey(number)
+            return
+        }
+        let modifiers = stickyModifiers
+        cancelShiftArm()
+        stickyModifiers = []
+        switch id {
+        case "esc": handleEmulatedCombo("esc", modifiers: modifiers)
+        case "tab": handleEmulatedCombo("tab", modifiers: modifiers)
+        case "enter", "numpadEnter": handleEmulatedCombo("enter", modifiers: modifiers)
+        case "space": handleEmulatedCombo("space", modifiers: modifiers)
+        case "backspace": handleEmulatedCombo("backspace", modifiers: modifiers)
+        case "delete": handleEmulatedCombo("delete", modifiers: modifiers)
+        case "insert": handleEmulatedCombo("insert", modifiers: modifiers)
+        case "home": handleEmulatedCombo("home", modifiers: modifiers)
+        case "end": handleEmulatedCombo("end", modifiers: modifiers)
+        case "pageUp": handleEmulatedCombo("pageUp", modifiers: modifiers)
+        case "pageDown": handleEmulatedCombo("pageDown", modifiers: modifiers)
+        case "arrowLeft": handleEmulatedCombo("arrowLeft", modifiers: modifiers)
+        case "arrowRight": handleEmulatedCombo("arrowRight", modifiers: modifiers)
+        case "arrowUp": handleEmulatedCombo("arrowUp", modifiers: modifiers)
+        case "arrowDown": handleEmulatedCombo("arrowDown", modifiers: modifiers)
+        case "printScreen":
+            store.settings.lineWrap.toggle()
+            status = store.settings.lineWrap ? "Перенос строк включён" : "Перенос строк выключен"
+        case "scrollLock":
+            store.settings.animationsEnabled = !store.settings.animations
+            status = store.settings.animations ? "Анимации включены" : "Анимации выключены"
+        case "pause":
+            if running { stopRun() } else { status = "Пауза: программа не запущена" }
+        case "numLock":
+            store.settings.mockupShowNumpad = !store.settings.mockupNumpad
+            status = store.settings.mockupNumpad ? "NumPad показан" : "NumPad скрыт"
+        default:
+            guard let character = mockupCharacter(for: id) else { return }
+            if modifiers.contains("cmd") || modifiers.contains("ctrl") || modifiers.contains("alt") {
+                handleEmulatedCombo(character.lowercased(), modifiers: modifiers)
+            } else if modifiers.contains("shift"), character.count == 1,
+                      let scalar = character.unicodeScalars.first,
+                      !CharacterSet.letters.contains(scalar) {
+                command = .insert(shiftedSymbol(character))
+            } else {
+                insertTyped(character, modifiers: modifiers)
+            }
+        }
     }
 
     private var languageButton: some View {
@@ -475,12 +1008,67 @@ struct WorkspaceView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Сменить язык клавиатуры, сейчас \(keyboardLanguage.uppercased())")
-        .accessibilityHint("Win+Space или Ctrl+Space. Системная раскладка физической клавиатуры меняется клавишей Globe или Ctrl+Space")
+        .accessibilityHint("Shift+Space меняет язык внутри SharpLab")
     }
 
     private static let outlineDeclarationRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|sealed|abstract|partial|\s)*(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)"#)
     private static let outlineMethodRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)"#)
     private static let outlinePropertyRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|\s)*(?:int|double|float|bool|string|char|long|[A-Z][A-Za-z0-9_<>]*)\s+([A-Z][A-Za-z0-9_]*)\s*\{\s*(?:get|set)"#)
+
+
+    private var mockupVisible: Bool {
+        store.settings.keyboardMockupEnabled && !focusMode &&
+            (store.settings.keyboardHidden || store.settings.keyboardMockupAlwaysShow)
+    }
+
+    @ViewBuilder
+    private var keyboardMockupSection: some View {
+        if mockupVisible {
+            if store.settings.keyboardMockupCollapsed {
+                Button {
+                    store.settings.mockupCollapsed = false
+                    command = .focus
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "keyboard").font(.caption2.weight(.bold))
+                        Text("Клавиатура").font(.caption2.weight(.bold))
+                        Text(keyboardLanguage.uppercased()).font(.caption2.weight(.black).monospaced())
+                        if capsLocked { Text("CAPS").font(.caption2.weight(.black)).foregroundStyle(.orange) }
+                        Spacer()
+                        Image(systemName: "chevron.up").font(.caption2.weight(.bold))
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 24 * store.settings.panelsScale)
+                    .background(store.settings.theme.panel.color.opacity(store.settings.keyboardMockupOpacity))
+                    .foregroundStyle(store.settings.theme.base.color)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Развернуть макет физической клавиатуры")
+            } else {
+                KeyboardMockupView(
+                    theme: store.settings.theme,
+                    preset: store.settings.keyboardMockupPreset,
+                    scale: store.settings.keyboardMockupScale,
+                    height: store.settings.keyboardMockupHeight,
+                    opacity: store.settings.keyboardMockupOpacity,
+                    showFunctionRow: store.settings.mockupFunctionRow,
+                    showNavigation: store.settings.mockupNavigation,
+                    showArrows: store.settings.mockupArrows,
+                    showNumpad: store.settings.mockupNumpad,
+                    language: keyboardLanguage,
+                    capsLocked: capsLocked,
+                    stickyModifiers: stickyModifiers,
+                    overwrite: overwriteMode,
+                    remaps: store.settings.mockupRemaps ?? [:],
+                    onKey: { handleMockupKey($0) },
+                    onCollapse: {
+                        store.settings.mockupCollapsed = true
+                        command = .focus
+                    }
+                )
+            }
+        }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -493,6 +1081,9 @@ struct WorkspaceView: View {
                     tabBar
                     tutorHintBar
                 }
+                if store.settings.keyboardMockupPosition == "top" {
+                    keyboardMockupSection
+                }
                 if landscape && splitConsole {
                     HStack(spacing: 0) {
                         editorStack(landscape: true)
@@ -503,8 +1094,19 @@ struct WorkspaceView: View {
                 } else {
                     editorStack(landscape: landscape)
                 }
+                if store.settings.keyboardMockupPosition != "top" &&
+                    store.settings.keyboardMockupPosition != "overlay" {
+                    keyboardMockupSection
+                }
                 if !landscape {
                     bottomBar
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if store.settings.keyboardMockupPosition == "overlay" {
+                    keyboardMockupSection
+                        .padding(.bottom, landscape ? 6 : 40)
+                        .shadow(color: .black.opacity(0.35), radius: 10, y: -2)
                 }
             }
             .background(store.settings.theme.bg.color)
@@ -526,7 +1128,8 @@ struct WorkspaceView: View {
                     Button { command = .undo } label: { Label("Отменить", systemImage: "arrow.uturn.backward") }
                     Button { command = .redo } label: { Label("Повторить", systemImage: "arrow.uturn.forward") }
                     Button { store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus } label: { Label(store.settings.keyboardHidden ? "Показать клавиатуру" : "Скрыть клавиатуру", systemImage: "keyboard") }
-                    Button { toggleLanguage() } label: { Label("Язык: \(keyboardLanguage.uppercased()) → \(keyboardLanguage == "ru" ? "EN" : "RU") (Win+Space)", systemImage: "globe") }
+                    Button { toggleLanguage() } label: { Label("Язык: \(keyboardLanguage.uppercased()) → \(keyboardLanguage == "ru" ? "EN" : "RU") (Shift+Space)", systemImage: "globe") }
+                    Button { showCustomization = true } label: { Label("Кастомизация", systemImage: "slider.horizontal.3") }
                     Button { command = .duplicateLine } label: { Label("Дублировать строку", systemImage: "plus.square.on.square") }
                     Button { command = .deleteLine } label: { Label("Удалить строку", systemImage: "trash") }
                     Button { command = .toggleComment } label: { Label("Комментарий строки", systemImage: "text.bubble") }
@@ -552,6 +1155,7 @@ struct WorkspaceView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
+        .sheet(isPresented: $showCustomization) { SettingsView() }
         .sheet(isPresented: $showFiles) { fileSheet }
         .sheet(isPresented: $showConsole) { consoleSheet }
         .sheet(isPresented: $showSearch) { searchSheet }
@@ -679,13 +1283,17 @@ struct WorkspaceView: View {
                 onToggleKeyboard: { store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus },
                 language: keyboardLanguage,
                 onToggleLanguage: { toggleLanguage() },
-                onEscape: {
-                    if !completions.isEmpty || signatureHelp != nil {
-                        completionsDismissed = true
-                    } else {
-                        store.settings.hideKeyboard = true
-                    }
-                },
+                capsLocked: capsLocked,
+                shiftSpaceLanguageEnabled: store.settings.shiftSpaceLanguage,
+                shiftAsCapsEnabled: store.settings.shiftAsCaps,
+                stickyModifiers: stickyModifiers,
+                overwrite: overwriteMode,
+                gutterWidth: store.settings.gutter,
+                showLineNumbers: store.settings.lineNumbersVisible,
+                onCapsToggle: { toggleCaps() },
+                onEmulatedCombo: { key, modifiers in handleEmulatedCombo(key, modifiers: modifiers) },
+                onFunctionKey: { number in handleFunctionKey(number) },
+                onEscape: { handleEscape() },
                 onTextChanged: scheduleAnalysis,
                 onCursorChanged: updateLocalIntelliSense,
                 onQuickInfo: { offset in
@@ -697,7 +1305,9 @@ struct WorkspaceView: View {
                     if abs(editorScrollY - offsetY) > 0.5 { editorScrollY = offsetY }
                 }
             )
-            lineNumbers(landscape: landscape)
+            if store.settings.lineNumbersVisible {
+                lineNumbers(landscape: landscape)
+            }
             errorStrip
             if store.settings.keyboardHidden {
                 VStack {
@@ -800,7 +1410,7 @@ struct WorkspaceView: View {
         if landscape {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(Array(completions.prefix(12).enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(completions.prefix(store.settings.completionsLimit).enumerated()), id: \.element.id) { index, item in
                         Button { applyCompletion(item) } label: {
                             HStack(spacing: 5) {
                                 Text(completionBadge(item.kind))
@@ -834,7 +1444,7 @@ struct WorkspaceView: View {
                 Image(systemName: "text.cursor").foregroundStyle(.green)
                 Text("Подсказки").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(min(12, completions.count))/\(completions.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(min(store.settings.completionsLimit, completions.count))/\(completions.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 Button { completionsDismissed = true } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -846,7 +1456,7 @@ struct WorkspaceView: View {
             Divider()
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(completions.prefix(12).enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(completions.prefix(store.settings.completionsLimit).enumerated()), id: \.element.id) { index, item in
                         Button { applyCompletion(item) } label: {
                             HStack(spacing: 8) {
                                 Text(completionBadge(item.kind))
@@ -875,7 +1485,7 @@ struct WorkspaceView: View {
                     }
                 }
             }
-            .frame(maxHeight: landscape ? 56 : 84)
+            .frame(maxHeight: landscape ? min(56, CGFloat(store.settings.completionsHeight)) : CGFloat(store.settings.completionsHeight))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(store.settings.theme.panel.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
@@ -922,7 +1532,7 @@ struct WorkspaceView: View {
             .lineSpacing(size * (store.settings.editorLineHeight - 1.21))
             .foregroundStyle(.secondary.opacity(0.55))
             .multilineTextAlignment(.trailing)
-            .frame(width: 28, alignment: .trailing)
+            .frame(width: CGFloat(store.settings.gutter), alignment: .trailing)
             .offset(y: 6 - editorScrollY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -1015,7 +1625,7 @@ struct WorkspaceView: View {
                 .layoutPriority(2)
         }
         .padding(.horizontal, 6)
-        .frame(height: 34)
+        .frame(height: 34 * store.settings.panelsScale)
         .background(store.settings.theme.panel.color)
     }
 
@@ -1200,7 +1810,7 @@ struct WorkspaceView: View {
             .accessibilityLabel(running ? "Остановить программу" : "Запустить программу")
         }
         .padding(.horizontal, 10)
-        .frame(height: 30)
+        .frame(height: 30 * store.settings.panelsScale)
         .background(store.settings.theme.panel.color)
         .foregroundStyle(store.settings.theme.base.color)
     }
@@ -1228,7 +1838,7 @@ struct WorkspaceView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
         }
-        .frame(height: 26)
+        .frame(height: 26 * store.settings.panelsScale)
         .background(store.settings.theme.panel.color.opacity(0.75))
     }
 
