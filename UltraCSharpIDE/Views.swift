@@ -214,6 +214,8 @@ struct SettingsView: View {
                     ))
                     Text("Для физической клавиатуры: экранная клавиатура полностью скрыта, код занимает весь экран, печатать можно подключённой клавой. Вернуть — кнопкой с клавиатурой в редакторе или Cmd+K.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Text("Язык RU/EN: кнопка EN/RU в редакторе или Win+Space / Ctrl+Space переключают раскладку SharpLab. Системную раскладку физической клавиатуры iOS не даёт менять из приложения — она переключается клавишей Globe или Ctrl+Space на самой клавиатуре.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Toggle("Кастомная клавиатура C#", isOn: Binding(
                         get: { store.settings.useCustomKeyboard },
                         set: { store.settings.customKeyboard = $0 }
@@ -454,6 +456,27 @@ struct WorkspaceView: View {
     @State private var cachedLine = 1
     @State private var cachedColumn = 1
     @Environment(\.dismiss) private var dismissWorkspace
+    @AppStorage("sharplab.keyboard.language") private var keyboardLanguage = "en"
+
+    private func toggleLanguage() {
+        keyboardLanguage = keyboardLanguage == "ru" ? "en" : "ru"
+        UserDefaults.standard.set(keyboardLanguage, forKey: "sharplab.keyboard.mode")
+        status = "Раскладка SharpLab: \(keyboardLanguage.uppercased()) • системная физическая: Globe или Ctrl+Space"
+        command = .focus
+    }
+
+    private var languageButton: some View {
+        Button { toggleLanguage() } label: {
+            Text(keyboardLanguage.uppercased())
+                .font(.caption2.weight(.black).monospaced())
+                .frame(width: 30, height: 22)
+                .background(store.settings.theme.accent.color.opacity(0.20), in: Capsule())
+                .overlay(Capsule().stroke(store.settings.theme.accent.color.opacity(0.55)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Сменить язык клавиатуры, сейчас \(keyboardLanguage.uppercased())")
+        .accessibilityHint("Win+Space или Ctrl+Space. Системная раскладка физической клавиатуры меняется клавишей Globe или Ctrl+Space")
+    }
 
     private static let outlineDeclarationRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|sealed|abstract|partial|\s)*(namespace|class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)"#)
     private static let outlineMethodRegex = try? NSRegularExpression(pattern: #"^\s*(?:public|private|protected|internal|static|virtual|override|abstract|sealed|async|partial|\s)*(?:void|int|double|float|bool|string|char|long|var|Task|[A-Z][A-Za-z0-9_<>]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)"#)
@@ -503,6 +526,7 @@ struct WorkspaceView: View {
                     Button { command = .undo } label: { Label("Отменить", systemImage: "arrow.uturn.backward") }
                     Button { command = .redo } label: { Label("Повторить", systemImage: "arrow.uturn.forward") }
                     Button { store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus } label: { Label(store.settings.keyboardHidden ? "Показать клавиатуру" : "Скрыть клавиатуру", systemImage: "keyboard") }
+                    Button { toggleLanguage() } label: { Label("Язык: \(keyboardLanguage.uppercased()) → \(keyboardLanguage == "ru" ? "EN" : "RU") (Win+Space)", systemImage: "globe") }
                     Button { command = .duplicateLine } label: { Label("Дублировать строку", systemImage: "plus.square.on.square") }
                     Button { command = .deleteLine } label: { Label("Удалить строку", systemImage: "trash") }
                     Button { command = .toggleComment } label: { Label("Комментарий строки", systemImage: "text.bubble") }
@@ -653,6 +677,8 @@ struct WorkspaceView: View {
                     else { store.settings.fontSize = min(20, max(10, store.settings.fontSize + delta)) }
                 },
                 onToggleKeyboard: { store.settings.hideKeyboard = !store.settings.keyboardHidden; command = .focus },
+                language: keyboardLanguage,
+                onToggleLanguage: { toggleLanguage() },
                 onEscape: {
                     if !completions.isEmpty || signatureHelp != nil {
                         completionsDismissed = true
@@ -676,8 +702,9 @@ struct WorkspaceView: View {
             if store.settings.keyboardHidden {
                 VStack {
                     Spacer()
-                    HStack {
+                    HStack(spacing: 8) {
                         Spacer()
+                        languageButton
                         Button {
                             store.settings.hideKeyboard = false
                             command = .focus
@@ -978,6 +1005,7 @@ struct WorkspaceView: View {
             .controlSize(.small)
             .accessibilityLabel(store.settings.keyboardHidden ? "Показать клавиатуру" : "Скрыть клавиатуру")
 
+            languageButton
             Spacer(minLength: 2)
             Text("Ln \(currentLine):\(currentColumn)")
                 .font(.caption.monospacedDigit().weight(.semibold))
@@ -1159,6 +1187,7 @@ struct WorkspaceView: View {
                 command = .focus
             } label: { Image(systemName: store.settings.keyboardHidden ? "keyboard.fill" : "keyboard") }
                 .accessibilityLabel(store.settings.keyboardHidden ? "Показать клавиатуру" : "Скрыть клавиатуру")
+            languageButton
             Button { command = .undo } label: { Image(systemName: "arrow.uturn.backward") }
                 .accessibilityLabel("Отменить")
             Button { runFromKeyboard() } label: {

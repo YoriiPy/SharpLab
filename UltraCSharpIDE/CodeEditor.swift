@@ -26,6 +26,7 @@ final class CodeTextView: UITextView {
     var onFontShortcut: (Double) -> Void = { _ in }
     var onEditorCommand: (EditorCommand) -> Void = { _ in }
     var onEscapeShortcut: () -> Void = {}
+    var onLanguageShortcut: () -> Void = {}
 
     override var keyCommands: [UIKeyCommand]? {
         let commands: [UIKeyCommand] = [
@@ -54,6 +55,8 @@ final class CodeTextView: UITextView {
             UIKeyCommand(title: "Шрифт мельче", action: #selector(fontDownShortcut), input: "-", modifierFlags: .command),
             UIKeyCommand(title: "Шрифт по умолчанию", action: #selector(fontResetShortcut), input: "0", modifierFlags: .command),
             UIKeyCommand(title: "Стереть вперёд", action: #selector(deleteForwardShortcut), input: "\u{7F}", modifierFlags: []),
+            UIKeyCommand(title: "Сменить язык RU/EN", action: #selector(languageShortcut), input: " ", modifierFlags: .command),
+            UIKeyCommand(title: "Сменить язык RU/EN", action: #selector(languageShortcut), input: " ", modifierFlags: .control),
             UIKeyCommand(title: "Закрыть подсказки", action: #selector(escapeShortcut), input: UIKeyCommand.inputEscape, modifierFlags: [])
         ]
         commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
@@ -82,6 +85,7 @@ final class CodeTextView: UITextView {
     @objc private func fontResetShortcut() { onFontShortcut(0) }
     @objc private func deleteForwardShortcut() { onEditorCommand(.deleteForward) }
     @objc private func escapeShortcut() { onEscapeShortcut() }
+    @objc private func languageShortcut() { onLanguageShortcut() }
 }
 
 /// Zero-height input view: software keyboard fully hidden while the
@@ -119,6 +123,8 @@ struct CodeEditor: UIViewRepresentable {
     var landscape: Bool = false
     var onFontSize: (Double) -> Void = { _ in }
     var onToggleKeyboard: () -> Void = {}
+    var language: String = "en"
+    var onToggleLanguage: () -> Void = {}
     var onEscape: () -> Void = {}
     var onTextChanged: () -> Void
     var onCursorChanged: () -> Void = {}
@@ -232,6 +238,7 @@ struct CodeEditor: UIViewRepresentable {
         view.onDuplicateShortcut = { context.coordinator.execute(.duplicateLine, in: view) }
         view.onDeleteLineShortcut = { context.coordinator.execute(.deleteLine, in: view) }
         view.onToggleKeyboardShortcut = { onToggleKeyboard() }
+        view.onLanguageShortcut = { onToggleLanguage() }
         view.onEscapeShortcut = { onEscape() }
         view.onEditorCommand = { context.coordinator.execute($0, in: view) }
         view.onFontShortcut = { delta in onFontSize(delta) }
@@ -588,7 +595,7 @@ struct CodeEditor: UIViewRepresentable {
         }
 
         func installKeyboard(in view: UITextView) {
-            let signature = "\(parent.customKeyboard)|\(parent.hideKeyboard)|\(parent.theme.name)|\(parent.keyboardScale)|\(parent.keyRadius)|\(parent.intensity)|\(parent.animations)|\(parent.landscape)"
+            let signature = "\(parent.customKeyboard)|\(parent.hideKeyboard)|\(parent.language)|\(parent.theme.name)|\(parent.keyboardScale)|\(parent.keyRadius)|\(parent.intensity)|\(parent.animations)|\(parent.landscape)"
             guard signature != keyboardSignature else { return }
             keyboardSignature = signature
             if parent.hideKeyboard {
@@ -606,7 +613,7 @@ struct CodeEditor: UIViewRepresentable {
                     onDelete: { [weak self] in self?.keyboardDelete() },
                     onDeleteWord: { [weak self] in self?.keyboardDeleteWord() },
                     onMove: { [weak self] dx, dy in self?.keyboardMove(dx: dx, dy: dy) },
-                    onHide: { [weak self] in self?.textView?.resignFirstResponder() },
+                    onHide: { [weak self] in self?.parent.onToggleKeyboard() },
                     onRun: { [weak self] in self?.parent.onRun() }
                 )
                 view.inputAccessoryView = nil
@@ -937,7 +944,12 @@ final class SharpKeyboardView: UIInputView {
     private let onRun: () -> Void
 
     private var mode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "sharplab.keyboard.mode") ?? "") ?? .en {
-        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "sharplab.keyboard.mode") }
+        didSet {
+            UserDefaults.standard.set(mode.rawValue, forKey: "sharplab.keyboard.mode")
+            if mode == .en || mode == .ru {
+                UserDefaults.standard.set(mode.rawValue, forKey: "sharplab.keyboard.language")
+            }
+        }
     }
     private var shifted = false
     private var capsLocked = false
